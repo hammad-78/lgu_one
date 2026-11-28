@@ -14,7 +14,10 @@ import 'post_item_screen.dart';
 import 'secret_key_prompt.dart';
 
 class ListingsScreen extends StatefulWidget {
-  const ListingsScreen({super.key});
+  /// Opens on the student's own posts (e.g. from an approval notification).
+  final bool showMine;
+
+  const ListingsScreen({super.key, this.showMine = false});
 
   @override
   State<ListingsScreen> createState() => _ListingsScreenState();
@@ -24,6 +27,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
   final _service = LostFoundService();
   String _typeFilter = 'all';
   String _categoryFilter = 'all';
+  late bool _mineOnly = widget.showMine;
   String _searchText = '';
 
   Future<void> _contactOnWhatsapp(LostFoundItem item) async {
@@ -147,7 +151,67 @@ class _ListingsScreenState extends State<ListingsScreen> {
     }
   }
 
+  /// The owner marks their post as returned/found, or puts it back up.
+  Future<void> _handleResolve(
+    BuildContext sheetContext,
+    LostFoundItem item, {
+    required bool resolved,
+  }) async {
+    try {
+      await _service.setResolved(item.id, resolved);
+      if (!mounted) return;
+      if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+      await showFlushbar(
+        context,
+        resolved
+            ? 'Marked as ${item.type == 'lost' ? 'found' : 'returned'}. '
+                  'It is hidden from the board now.'
+            : 'Your post is back on the board.',
+        color: Colors.green.shade900,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      await showFlushbar(
+        context,
+        'Could not update: $e',
+        color: Colors.red.shade900,
+      );
+    }
+  }
+
+  /// Small badge for posts that aren't live. Only the owner sees these.
+  Widget? _statusBadge(LostFoundItem item, bool isDark) {
+    final (String label, Color color) = switch (item.status) {
+      'pending' => ('Waiting for approval', Colors.amber.shade800),
+      'rejected' => ('Not approved', Colors.red.shade600),
+      'resolved' => (
+        item.type == 'lost' ? 'Found' : 'Returned',
+        Colors.blueGrey.shade500,
+      ),
+      _ => ('', Colors.transparent),
+    };
+    if (label.isEmpty) return null;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: isDark ? 0.25 : 0.15),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+          color: isDark ? Colors.white : color,
+        ),
+      ),
+    );
+  }
+
   void _showItemDetail(LostFoundItem item) {
+    final mine = item.isOwnedBy(
+      StudentAuthService.instance.currentStudent?.uid,
+    );
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = Theme.of(context).colorScheme.secondary;
     final highlight = isDark ? accent : const Color(0xFF4CAF50);
@@ -304,25 +368,56 @@ class _ListingsScreenState extends State<ListingsScreen> {
                               ),
                               // Only the poster (or, for an older post,
                               // whoever has its secret code) can manage it.
-                              if (item.isOwnedBy(
-                                    StudentAuthService
-                                        .instance
-                                        .currentStudent
-                                        ?.uid,
-                                  ) ||
-                                  item.isLegacy)
+                              if (mine || item.isLegacy)
                                 PopupMenuButton<String>(
                                   padding: EdgeInsets.zero,
                                   tooltip: 'Listing actions',
                                   onSelected: (action) {
-                                    if (action == 'edit') {
-                                      _handleEdit(context, item);
-                                    } else if (action == 'delete') {
-                                      _handleDelete(context, item);
+                                    switch (action) {
+                                      case 'edit':
+                                        _handleEdit(context, item);
+                                      case 'delete':
+                                        _handleDelete(context, item);
+                                      case 'resolve':
+                                        _handleResolve(
+                                          context,
+                                          item,
+                                          resolved: true,
+                                        );
+                                      case 'reopen':
+                                        _handleResolve(
+                                          context,
+                                          item,
+                                          resolved: false,
+                                        );
                                     }
                                   },
-                                  itemBuilder: (context) => const [
-                                    PopupMenuItem<String>(
+                                  itemBuilder: (menuContext) => [
+                                    if (mine && item.status == 'active')
+                                      PopupMenuItem<String>(
+                                        value: 'resolve',
+                                        child: ListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          leading: const Icon(
+                                            Icons.check_circle_outline,
+                                          ),
+                                          title: Text(
+                                            item.type == 'lost'
+                                                ? 'Mark as found'
+                                                : 'Mark as returned',
+                                          ),
+                                        ),
+                                      ),
+                                    if (mine && item.status == 'resolved')
+                                      const PopupMenuItem<String>(
+                                        value: 'reopen',
+                                        child: ListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          leading: Icon(Icons.undo),
+                                          title: Text('Put back on the board'),
+                                        ),
+                                      ),
+                                    const PopupMenuItem<String>(
                                       value: 'edit',
                                       child: ListTile(
                                         contentPadding: EdgeInsets.zero,
@@ -330,7 +425,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
                                         title: Text('Edit'),
                                       ),
                                     ),
-                                    PopupMenuItem<String>(
+                                    const PopupMenuItem<String>(
                                       value: 'delete',
                                       child: ListTile(
                                         contentPadding: EdgeInsets.zero,
@@ -686,6 +781,14 @@ class _ListingsScreenState extends State<ListingsScreen> {
                       isDark,
                       highlight,
                     ),
+                    const SizedBox(width: 8),
+                    _buildChip(
+                      'My posts',
+                      _mineOnly,
+                      () => setState(() => _mineOnly = !_mineOnly),
+                      isDark,
+                      highlight,
+                    ),
                     const SizedBox(width: 12),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -741,8 +844,13 @@ class _ListingsScreenState extends State<ListingsScreen> {
                       return _buildSkeletonList(context);
                     }
                     var items = snapshot.data!;
-                    // Only show active items to regular users
-                    items = items.where((i) => i.status == 'active').toList();
+                    // The board shows live posts; "My posts" shows all of
+                    // the student's own, whatever their status.
+                    final myUid =
+                        StudentAuthService.instance.currentStudent?.uid;
+                    items = _mineOnly
+                        ? items.where((i) => i.isOwnedBy(myUid)).toList()
+                        : items.where((i) => i.status == 'active').toList();
 
                     items = items.where((i) {
                       final matchesType =
@@ -760,7 +868,9 @@ class _ListingsScreenState extends State<ListingsScreen> {
                         child: Padding(
                           padding: const EdgeInsets.all(16),
                           child: Text(
-                            'Nothing found, nothing lost. Just you and this empty screen.\n Report Now!!!',
+                            _mineOnly
+                                ? "You haven't posted anything yet."
+                                : 'Nothing found, nothing lost. Just you and this empty screen.\n Report Now!!!',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: isDark
@@ -835,39 +945,51 @@ class _ListingsScreenState extends State<ListingsScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: item.type == 'lost'
-                                              ? Colors.red.withValues(
-                                                  alpha: isDark ? 0.22 : 0.14,
-                                                )
-                                              : Colors.green.withValues(
-                                                  alpha: isDark ? 0.22 : 0.14,
-                                                ),
-                                          borderRadius: BorderRadius.circular(
-                                            20,
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 4,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: item.type == 'lost'
+                                                  ? Colors.red.withValues(
+                                                      alpha: isDark
+                                                          ? 0.22
+                                                          : 0.14,
+                                                    )
+                                                  : Colors.green.withValues(
+                                                      alpha: isDark
+                                                          ? 0.22
+                                                          : 0.14,
+                                                    ),
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                            ),
+                                            child: Text(
+                                              item.type.toUpperCase(),
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.bold,
+                                                color: item.type == 'lost'
+                                                    ? (isDark
+                                                          ? Colors.red.shade200
+                                                          : Colors.red.shade700)
+                                                    : (isDark
+                                                          ? Colors
+                                                                .greenAccent
+                                                                .shade100
+                                                          : Colors
+                                                                .green
+                                                                .shade800),
+                                              ),
+                                            ),
                                           ),
-                                        ),
-                                        child: Text(
-                                          item.type.toUpperCase(),
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                            color: item.type == 'lost'
-                                                ? (isDark
-                                                      ? Colors.red.shade200
-                                                      : Colors.red.shade700)
-                                                : (isDark
-                                                      ? Colors
-                                                            .greenAccent
-                                                            .shade100
-                                                      : Colors.green.shade800),
-                                          ),
-                                        ),
+                                          ?_statusBadge(item, isDark),
+                                        ],
                                       ),
 
                                       const SizedBox(height: 6),

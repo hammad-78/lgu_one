@@ -26,10 +26,7 @@ class LostFoundService {
     final stamp = DateTime.now().millisecondsSinceEpoch;
     for (var i = 0; i < images.length; i++) {
       final ref = _storage.ref('lost_found/$itemId/${stamp}_$i.jpg');
-      await ref.putFile(
-        images[i],
-        SettableMetadata(contentType: 'image/jpeg'),
-      );
+      await ref.putFile(images[i], SettableMetadata(contentType: 'image/jpeg'));
       urls.add(await ref.getDownloadURL());
     }
     return urls;
@@ -160,6 +157,14 @@ class LostFoundService {
     );
 
     await docRef.delete();
+  }
+
+  /// The owner marks their live post as returned/found ([resolved] true),
+  /// or puts a resolved post back on the board.
+  Future<void> setResolved(String itemId, bool resolved) async {
+    await _firestore.collection(_collection).doc(itemId).update({
+      'status': resolved ? 'resolved' : 'active',
+    });
   }
 
   /// Admin methods to approve or reject listings

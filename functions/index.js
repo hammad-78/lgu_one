@@ -145,9 +145,33 @@ exports.onLostFoundListingUpdated = onDocumentUpdated(
         const beforeStatus = beforeData ? (beforeData.status || '').toLowerCase() : '';
         const afterStatus = (afterData.status || '').toLowerCase();
 
-        // If status changed to active (approved)
-        if (beforeStatus !== 'active' && afterStatus === 'active') {
+        // Approved by an admin: tell everyone. A post the owner puts back up
+        // after marking it returned ('resolved') isn't news.
+        const approved = (beforeStatus === 'pending' || beforeStatus === 'rejected')
+            && afterStatus === 'active';
+        if (approved) {
             await sendLostFoundBroadcast(event.params.itemId, afterData);
+        }
+
+        // Tell the poster when an admin approves or rejects their post.
+        const owner = afterData.ownerUid;
+        if (owner && beforeStatus !== afterStatus) {
+            const title = String(afterData.title || 'your item').slice(0, 80);
+            if (approved) {
+                await sendToUsers(
+                    [owner],
+                    'Your Lost & Found post is live',
+                    `"${title}" was approved and is now on the board.`,
+                    'lost_found_mine',
+                );
+            } else if (afterStatus === 'rejected') {
+                await sendToUsers(
+                    [owner],
+                    'Your Lost & Found post was not approved',
+                    `"${title}" was not approved by an admin. You can edit or delete it in My posts.`,
+                    'lost_found_mine',
+                );
+            }
         }
         return null;
     }

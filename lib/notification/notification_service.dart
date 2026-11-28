@@ -216,6 +216,8 @@ class NotificationService {
       _esocietyPortalType => (const EsocietyPortalEntry(), false),
       'collaboration' => (const VenturesScreen(), true),
       'lost_found' => (const ListingsScreen(), true),
+      // Approval or rejection of the student's own post.
+      'lost_found_mine' => (const ListingsScreen(showMine: true), true),
       _ => (null, false),
     };
     if (screen == null) return;
