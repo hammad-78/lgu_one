@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:skeletonizer/skeletonizer.dart';
+import '../auth/student_auth_service.dart';
+import '../collaboration/collab_owner.dart';
 import '../utils/app_cached_image.dart';
 import '../utils/flushbar.dart';
 import '../utils/web_layout.dart';
@@ -40,26 +42,49 @@ class _ListingsScreenState extends State<ListingsScreen> {
     }
   }
 
-  Future<String?> _promptAndVerify(String title, LostFoundItem item) async {
+  /// True when the signed-in student may edit or delete [item]: their own
+  /// post, or an older post they unlock once with its secret code (which
+  /// makes it theirs).
+  Future<bool> _ensureCanManage(LostFoundItem item, String action) async {
+    final student = await CollabOwner.requireStudent(
+      context,
+      title: 'Sign in to $action',
+      message: 'Only the student who posted a listing can $action it.',
+    );
+    if (student == null || !mounted) return false;
+    if (item.isOwnedBy(student.uid)) return true;
+    if (!item.isLegacy) return false;
+
     String? errorText;
     while (true) {
+      if (!mounted) return false;
       final key = await promptForSecretKey(
         context,
-        title: title,
+        title: "Enter this post's secret code",
         errorText: errorText,
       );
-      if (key == null) return null; // cancelled
+      if (key == null || !mounted) return false; // cancelled
       if (key.isEmpty) {
         errorText = 'Please enter the code.';
         continue;
       }
-      final ok = await _service.verifySecretKey(item.id, key);
-      if (!mounted) return null;
-      if (!ok) {
+      if (!LostFoundService.matchesSecretKey(item, key)) {
         errorText = "That code doesn't match this listing.";
         continue;
       }
-      return key;
+      try {
+        await _service.claimLegacyItem(item.id, student.uid, key);
+        return mounted;
+      } catch (e) {
+        if (mounted) {
+          await showFlushbar(
+            context,
+            'Could not unlock this listing: $e',
+            color: Colors.red.shade900,
+          );
+        }
+        return false;
+      }
     }
   }
 
@@ -67,14 +92,12 @@ class _ListingsScreenState extends State<ListingsScreen> {
     BuildContext sheetContext,
     LostFoundItem item,
   ) async {
-    final key = await _promptAndVerify('Enter your secret code to edit', item);
-    if (key == null || !mounted) return;
+    if (!await _ensureCanManage(item, 'edit')) return;
+    if (!mounted || !sheetContext.mounted) return;
 
     Navigator.of(sheetContext).pop();
     final message = await Navigator.of(context).push<String>(
-      MaterialPageRoute(
-        builder: (_) => EditItemScreen(item: item, secretKey: key),
-      ),
+      MaterialPageRoute(builder: (_) => EditItemScreen(item: item)),
     );
     if (mounted && message != null) {
       await showFlushbar(context, message, color: Colors.green.shade900);
@@ -85,11 +108,8 @@ class _ListingsScreenState extends State<ListingsScreen> {
     BuildContext sheetContext,
     LostFoundItem item,
   ) async {
-    final key = await _promptAndVerify(
-      'Enter your secret code to delete',
-      item,
-    );
-    if (key == null || !mounted) return;
+    if (!await _ensureCanManage(item, 'delete')) return;
+    if (!mounted) return;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -113,9 +133,9 @@ class _ListingsScreenState extends State<ListingsScreen> {
     if (confirmed != true || !mounted) return;
 
     try {
-      await _service.deleteItem(item.id, key);
+      await _service.deleteItem(item.id);
       if (!mounted) return;
-      Navigator.of(sheetContext).pop();
+      if (sheetContext.mounted) Navigator.of(sheetContext).pop();
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Listing deleted.')));
@@ -282,35 +302,44 @@ class _ListingsScreenState extends State<ListingsScreen> {
                                   ),
                                 ),
                               ),
-                              PopupMenuButton<String>(
-                                padding: EdgeInsets.zero,
-                                tooltip: 'Listing actions',
-                                onSelected: (action) {
-                                  if (action == 'edit') {
-                                    _handleEdit(context, item);
-                                  } else if (action == 'delete') {
-                                    _handleDelete(context, item);
-                                  }
-                                },
-                                itemBuilder: (context) => const [
-                                  PopupMenuItem<String>(
-                                    value: 'edit',
-                                    child: ListTile(
-                                      contentPadding: EdgeInsets.zero,
-                                      leading: Icon(Icons.edit_outlined),
-                                      title: Text('Edit'),
+                              // Only the poster (or, for an older post,
+                              // whoever has its secret code) can manage it.
+                              if (item.isOwnedBy(
+                                    StudentAuthService
+                                        .instance
+                                        .currentStudent
+                                        ?.uid,
+                                  ) ||
+                                  item.isLegacy)
+                                PopupMenuButton<String>(
+                                  padding: EdgeInsets.zero,
+                                  tooltip: 'Listing actions',
+                                  onSelected: (action) {
+                                    if (action == 'edit') {
+                                      _handleEdit(context, item);
+                                    } else if (action == 'delete') {
+                                      _handleDelete(context, item);
+                                    }
+                                  },
+                                  itemBuilder: (context) => const [
+                                    PopupMenuItem<String>(
+                                      value: 'edit',
+                                      child: ListTile(
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: Icon(Icons.edit_outlined),
+                                        title: Text('Edit'),
+                                      ),
                                     ),
-                                  ),
-                                  PopupMenuItem<String>(
-                                    value: 'delete',
-                                    child: ListTile(
-                                      contentPadding: EdgeInsets.zero,
-                                      leading: Icon(Icons.delete_outline),
-                                      title: Text('Delete'),
+                                    PopupMenuItem<String>(
+                                      value: 'delete',
+                                      child: ListTile(
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: Icon(Icons.delete_outline),
+                                        title: Text('Delete'),
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
+                                  ],
+                                ),
                             ],
                           ),
 

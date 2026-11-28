@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 /// Returns the trimmed code the user typed, or null if they cancelled.
 ///
 /// Callers are responsible for verifying the code (via
-/// [LostFoundService.verifySecretKey]) and re-showing this with an
+/// [LostFoundService.matchesSecretKey]) and re-showing this with an
 /// [errorText] if it didn't match.
 Future<String?> promptForSecretKey(
     BuildContext context, {

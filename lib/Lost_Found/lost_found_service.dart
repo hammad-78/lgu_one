@@ -6,13 +6,6 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'lost_found_item.dart';
 import 'secret_key_util.dart';
 
-/// Thrown when an entered secret code doesn't match the one stored for an
-/// item. Screens catch this to show a friendly "wrong code" message.
-class InvalidSecretKeyException implements Exception {
-  @override
-  String toString() => "That secret code doesn't match this listing.";
-}
-
 class LostFoundService {
   final _firestore = FirebaseFirestore.instance;
   final _storage = FirebaseStorage.instance;
@@ -33,14 +26,18 @@ class LostFoundService {
     final stamp = DateTime.now().millisecondsSinceEpoch;
     for (var i = 0; i < images.length; i++) {
       final ref = _storage.ref('lost_found/$itemId/${stamp}_$i.jpg');
-      await ref.putFile(images[i]);
+      await ref.putFile(
+        images[i],
+        SettableMetadata(contentType: 'image/jpeg'),
+      );
       urls.add(await ref.getDownloadURL());
     }
     return urls;
   }
 
-  /// Creates a listing with 'pending' status.
-  Future<String> postItem({
+  /// Creates a listing owned by [ownerUid], waiting for admin approval.
+  Future<void> postItem({
+    required String ownerUid,
     required String type,
     required String category,
     required String title,
@@ -52,12 +49,12 @@ class LostFoundService {
     String? authorToken,
   }) async {
     final docRef = _firestore.collection(_collection).doc();
-    final imageUrls =
-    images.isNotEmpty ? await _uploadImages(docRef.id, images) : <String>[];
-
-    final secretKey = SecretKeyUtil.generate();
+    final imageUrls = images.isNotEmpty
+        ? await _uploadImages(docRef.id, images)
+        : <String>[];
 
     await docRef.set({
+      'ownerUid': ownerUid,
       'type': type,
       'category': category,
       'title': title,
@@ -66,26 +63,37 @@ class LostFoundService {
       'location': location,
       'date': Timestamp.fromDate(date),
       'whatsappNumber': whatsappNumber,
-      'secretKeyHash': SecretKeyUtil.hash(secretKey),
       'status': 'pending', // Initially pending admin approval
       'createdAt': FieldValue.serverTimestamp(),
       'authorToken': authorToken,
     });
-
-    return secretKey;
   }
 
-  Future<bool> verifySecretKey(String itemId, String enteredKey) async {
-    final doc = await _firestore.collection(_collection).doc(itemId).get();
-    if (!doc.exists) return false;
-    final storedHash = doc.data()?['secretKeyHash'] as String? ?? '';
-    return storedHash.isNotEmpty &&
-        storedHash == SecretKeyUtil.hash(enteredKey);
+  /// True when [enteredKey] is the secret code of a legacy [item].
+  static bool matchesSecretKey(LostFoundItem item, String enteredKey) =>
+      item.secretKeyHash.isNotEmpty &&
+      item.secretKeyHash == SecretKeyUtil.hash(enteredKey);
+
+  /// Makes the signed-in student the owner of a legacy post, proving it with
+  /// the post's secret code. The rules check the code against the stored
+  /// hash; the code and hash are then removed, so the post is managed by
+  /// account from now on.
+  Future<void> claimLegacyItem(
+    String itemId,
+    String ownerUid,
+    String enteredKey,
+  ) async {
+    final ref = _firestore.collection(_collection).doc(itemId);
+    await ref.update({
+      'ownerUid': ownerUid,
+      'secretKeyProof': enteredKey.trim().toUpperCase(),
+      'secretKeyHash': FieldValue.delete(),
+    });
+    await ref.update({'secretKeyProof': FieldValue.delete()});
   }
 
   Future<void> updateItem({
     required String itemId,
-    required String enteredKey,
     required String type,
     required String category,
     required String title,
@@ -97,11 +105,9 @@ class LostFoundService {
     required List<String> removedImageUrls,
     required List<File> newImages,
   }) async {
-    final ok = await verifySecretKey(itemId, enteredKey);
-    if (!ok) throw InvalidSecretKeyException();
-
-    final uploaded =
-    newImages.isNotEmpty ? await _uploadImages(itemId, newImages) : <String>[];
+    final uploaded = newImages.isNotEmpty
+        ? await _uploadImages(itemId, newImages)
+        : <String>[];
 
     await _firestore.collection(_collection).doc(itemId).update({
       'type': type,
@@ -121,10 +127,7 @@ class LostFoundService {
     }
   }
 
-  Future<void> deleteItem(String itemId, String enteredKey) async {
-    final ok = await verifySecretKey(itemId, enteredKey);
-    if (!ok) throw InvalidSecretKeyException();
-
+  Future<void> deleteItem(String itemId) async {
     final docRef = _firestore.collection(_collection).doc(itemId);
     final snapshot = await docRef.get();
     final imageUrls = List<String>.from(
@@ -166,4 +169,3 @@ class LostFoundService {
     });
   }
 }
-

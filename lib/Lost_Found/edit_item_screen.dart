@@ -12,13 +12,8 @@ import '../utils/pakistani_phone_formatter.dart';
 
 class EditItemScreen extends StatefulWidget {
   final LostFoundItem item;
-  final String secretKey;
 
-  const EditItemScreen({
-    super.key,
-    required this.item,
-    required this.secretKey,
-  });
+  const EditItemScreen({super.key, required this.item});
 
   @override
   State<EditItemScreen> createState() => _EditItemScreenState();
@@ -147,7 +142,6 @@ class _EditItemScreenState extends State<EditItemScreen> {
 
       await _service.updateItem(
         itemId: widget.item.id,
-        enteredKey: widget.secretKey,
         type: _type,
         category: _category,
         title: _titleController.text.trim(),

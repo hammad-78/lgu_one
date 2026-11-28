@@ -1,9 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+import 'package:lgu_one/collaboration/collab_owner.dart';
 import 'package:lgu_one/notification/notification_service.dart';
 import 'package:lgu_one/utils/flushbar.dart';
 
@@ -188,10 +188,21 @@ class _PostItemScreenState extends State<PostItemScreen> {
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
+    // The screen is only reachable signed in, but the session can end.
+    final student = await CollabOwner.requireStudent(
+      context,
+      title: 'Sign in to post',
+      message:
+          'Posts are tied to your LGU Google account, so only you can edit '
+          'or delete them.',
+    );
+    if (student == null || !mounted) return;
+
     setState(() => _isSubmitting = true);
     try {
       final token = await _notificationService.getDeviceToken();
-      final secretKey = await _service.postItem(
+      await _service.postItem(
+        ownerUid: student.uid,
         type: _type,
         category: _category,
         title: _titleController.text.trim(),
@@ -205,10 +216,10 @@ class _PostItemScreenState extends State<PostItemScreen> {
         authorToken: token,
       );
       if (!mounted) return;
-      await _showSecretKeyDialog(secretKey);
-      if (!mounted) return;
 
-      Navigator.of(context).pop('Item posted successfully');
+      Navigator.of(
+        context,
+      ).pop('Posted! It will be visible once an admin approves it.');
     } catch (e) {
       if (!mounted) return;
       await showFlushbar(
@@ -219,87 +230,6 @@ class _PostItemScreenState extends State<PostItemScreen> {
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
-  }
-
-  Future<void> _showSecretKeyDialog(String key) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = Theme.of(context).colorScheme.primary;
-    final highlight = isDark ? accent : const Color(0xFF4CAF50);
-    final dialogBg = isDark ? const Color(0xFF0B3D2E) : Colors.white;
-    final textColor = isDark ? Colors.white : Colors.black87;
-    final subTextColor = isDark ? Colors.white70 : Colors.grey.shade700;
-
-    return showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        backgroundColor: dialogBg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: isDark
-                ? highlight.withValues(alpha: 0.2)
-                : highlight.withValues(alpha: 0.35),
-          ),
-        ),
-        title: Text(
-          'Save your secret code',
-          style: TextStyle(color: textColor),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              "You'll need this code to edit or delete this listing later. "
-              "Your post will be visible to others once an admin approves it.",
-              style: TextStyle(color: subTextColor),
-            ),
-            const SizedBox(height: 16),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              decoration: BoxDecoration(
-                color: highlight.withValues(alpha: isDark ? 0.12 : 0.1),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: highlight.withValues(alpha: 0.5)),
-              ),
-              child: Text(
-                key,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 3,
-                  color: isDark ? highlight : const Color(0xFF2E7D32),
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton.icon(
-            style: TextButton.styleFrom(foregroundColor: highlight),
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: key));
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Code copied to clipboard')),
-              );
-            },
-            icon: const Icon(Icons.copy, size: 18),
-            label: const Text('Copy'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: highlight,
-              foregroundColor: isDark ? Colors.black : Colors.white,
-            ),
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text("I've saved it"),
-          ),
-        ],
-      ),
-    );
   }
 
   @override

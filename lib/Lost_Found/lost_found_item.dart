@@ -23,7 +23,10 @@ class LostFoundItem {
   final DateTime date;
   final String
   whatsappNumber; // Pakistani international digits, e.g. 923001234567
-  final String secretKeyHash; // SHA-256 hash only — never the plain code
+  /// The student who posted it. Null on posts from before student sign-in;
+  /// those are unlocked once with their secret code (see [secretKeyHash]).
+  final String? ownerUid;
+  final String secretKeyHash; // Legacy posts only: SHA-256 of the code
   final String status; // 'pending', 'active', 'rejected', 'resolved'
   final DateTime createdAt;
 
@@ -37,6 +40,7 @@ class LostFoundItem {
     required this.location,
     required this.date,
     required this.whatsappNumber,
+    required this.ownerUid,
     required this.secretKeyHash,
     required this.status,
     required this.createdAt,
@@ -54,9 +58,18 @@ class LostFoundItem {
       location: data['location'] as String? ?? '',
       date: (data['date'] as Timestamp?)?.toDate() ?? DateTime.now(),
       whatsappNumber: data['whatsappNumber'] as String? ?? '',
+      ownerUid: (data['ownerUid'] as String?)?.isNotEmpty == true
+          ? data['ownerUid'] as String
+          : null,
       secretKeyHash: data['secretKeyHash'] as String? ?? '',
       status: data['status'] as String? ?? 'pending',
       createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
     );
   }
+
+  /// A post from before owners existed that can still be claimed with its
+  /// secret code.
+  bool get isLegacy => ownerUid == null && secretKeyHash.isNotEmpty;
+
+  bool isOwnedBy(String? uid) => uid != null && ownerUid == uid;
 }

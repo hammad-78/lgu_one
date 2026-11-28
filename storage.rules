@@ -3,8 +3,35 @@ service firebase.storage {
   match /b/{bucket}/o {
 
     // ─── Lost & Found ─────────────────────────────────────────────────────────
+    // Anyone can view. Photos are uploaded before the listing exists, so a
+    // signed-in LGU student may upload to an item that doesn't exist yet or
+    // that they own (images up to 5 MB). Only the owner or an admin deletes.
+    function isLguStudent() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email.lower().matches('.*@([a-z0-9-]+[.])*lgu[.]edu[.]pk$')
+        && request.auth.token.email_verified == true;
+    }
+
+    function lostFoundItem(itemId) {
+      return /databases/(default)/documents/lost_found_items/$(itemId);
+    }
+
+    function ownsLostFoundItem(itemId) {
+      return firestore.exists(lostFoundItem(itemId))
+          && firestore.get(lostFoundItem(itemId)).data.get('ownerUid', null) == request.auth.uid;
+    }
+
     match /lost_found/{itemId}/{fileName} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if (isAdmin()
+                                || (isLguStudent()
+                                    && (!firestore.exists(lostFoundItem(itemId))
+                                        || ownsLostFoundItem(itemId))))
+                            && request.resource.size < 5 * 1024 * 1024
+                            && request.resource.contentType.matches('image/.*');
+      allow delete: if isAdmin()
+                    || (request.auth != null && ownsLostFoundItem(itemId));
     }
 
     // ─── Student profile photos ───────────────────────────────────────────────
