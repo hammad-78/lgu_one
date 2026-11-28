@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 
 import 'lost_found_item.dart';
@@ -32,9 +33,40 @@ class LostFoundService {
     return urls;
   }
 
-  /// Creates a listing owned by [ownerUid], waiting for admin approval.
+  /// Reasons a student can pick when reporting a post.
+  static const List<String> reportReasons = [
+    'Spam or fake post',
+    'Scam or fraud',
+    'Inappropriate content',
+    'Personal information shared',
+    'Other',
+  ];
+
+  /// Name and photo shown on the post, from the student's profile (which
+  /// they may have edited) with their Google account as the fallback.
+  Future<Map<String, dynamic>> _ownerFields(User owner) async {
+    var profile = <String, dynamic>{};
+    try {
+      final snap = await _firestore.collection('users').doc(owner.uid).get();
+      profile = snap.data() ?? const {};
+    } catch (_) {}
+    final profileName = (profile['name'] ?? '').toString().trim();
+    final name = profileName.isNotEmpty
+        ? profileName
+        : (owner.displayName ?? owner.email?.split('@').first ?? 'Student');
+    final photo = profile.containsKey('photoUrl')
+        ? profile['photoUrl'] as String?
+        : owner.photoURL;
+    return {
+      'ownerUid': owner.uid,
+      'ownerName': name.length > 80 ? name.substring(0, 80) : name,
+      'ownerPhotoUrl': photo,
+    };
+  }
+
+  /// Creates a listing owned by [owner], waiting for admin approval.
   Future<void> postItem({
-    required String ownerUid,
+    required User owner,
     required String type,
     required String category,
     required String title,
@@ -51,7 +83,7 @@ class LostFoundService {
         : <String>[];
 
     await docRef.set({
-      'ownerUid': ownerUid,
+      ...await _ownerFields(owner),
       'type': type,
       'category': category,
       'title': title,
@@ -77,12 +109,12 @@ class LostFoundService {
   /// account from now on.
   Future<void> claimLegacyItem(
     String itemId,
-    String ownerUid,
+    User owner,
     String enteredKey,
   ) async {
     final ref = _firestore.collection(_collection).doc(itemId);
     await ref.update({
-      'ownerUid': ownerUid,
+      ...await _ownerFields(owner),
       'secretKeyProof': enteredKey.trim().toUpperCase(),
       'secretKeyHash': FieldValue.delete(),
     });
@@ -165,6 +197,57 @@ class LostFoundService {
     await _firestore.collection(_collection).doc(itemId).update({
       'status': resolved ? 'resolved' : 'active',
     });
+  }
+
+  /// Reports [itemId] for admins to review. One report per student per
+  /// post: the report's id is fixed, and students may read only their own.
+  /// Returns false if this student already reported the post.
+  Future<bool> reportItem({
+    required String itemId,
+    required String reporterUid,
+    required String reason,
+    required String details,
+  }) async {
+    final ref = _firestore
+        .collection('lost_found_reports')
+        .doc('${itemId}_$reporterUid');
+    if ((await ref.get()).exists) return false;
+    await ref.set({
+      'itemId': itemId,
+      'reporterUid': reporterUid,
+      'reason': reason,
+      'details': details.trim(),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    return true;
+  }
+
+  /// Admin: the reports on [itemId], newest first.
+  Future<List<Map<String, dynamic>>> reportsFor(String itemId) async {
+    final snap = await _firestore
+        .collection('lost_found_reports')
+        .where('itemId', isEqualTo: itemId)
+        .get();
+    final reports = snap.docs.map((d) => d.data()).toList()
+      ..sort((a, b) {
+        final at = a['createdAt'], bt = b['createdAt'];
+        if (at is! Timestamp || bt is! Timestamp) return 0;
+        return bt.compareTo(at);
+      });
+    return reports;
+  }
+
+  /// Admin: removes every report on [itemId].
+  Future<void> dismissReports(String itemId) async {
+    final snap = await _firestore
+        .collection('lost_found_reports')
+        .where('itemId', isEqualTo: itemId)
+        .get();
+    final batch = _firestore.batch();
+    for (final doc in snap.docs) {
+      batch.delete(doc.reference);
+    }
+    await batch.commit();
   }
 
   /// Admin methods to approve or reject listings

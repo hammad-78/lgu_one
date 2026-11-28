@@ -77,7 +77,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
         continue;
       }
       try {
-        await _service.claimLegacyItem(item.id, student.uid, key);
+        await _service.claimLegacyItem(item.id, student, key);
         return mounted;
       } catch (e) {
         if (mounted) {
@@ -366,58 +366,60 @@ class _ListingsScreenState extends State<ListingsScreen> {
                                   ),
                                 ),
                               ),
-                              // Only the poster (or, for an older post,
-                              // whoever has its secret code) can manage it.
-                              if (mine || item.isLegacy)
-                                PopupMenuButton<String>(
-                                  padding: EdgeInsets.zero,
-                                  tooltip: 'Listing actions',
-                                  onSelected: (action) {
-                                    switch (action) {
-                                      case 'edit':
-                                        _handleEdit(context, item);
-                                      case 'delete':
-                                        _handleDelete(context, item);
-                                      case 'resolve':
-                                        _handleResolve(
-                                          context,
-                                          item,
-                                          resolved: true,
-                                        );
-                                      case 'reopen':
-                                        _handleResolve(
-                                          context,
-                                          item,
-                                          resolved: false,
-                                        );
-                                    }
-                                  },
-                                  itemBuilder: (menuContext) => [
-                                    if (mine && item.status == 'active')
-                                      PopupMenuItem<String>(
-                                        value: 'resolve',
-                                        child: ListTile(
-                                          contentPadding: EdgeInsets.zero,
-                                          leading: const Icon(
-                                            Icons.check_circle_outline,
-                                          ),
-                                          title: Text(
-                                            item.type == 'lost'
-                                                ? 'Mark as found'
-                                                : 'Mark as returned',
-                                          ),
+                              PopupMenuButton<String>(
+                                padding: EdgeInsets.zero,
+                                tooltip: 'Listing actions',
+                                onSelected: (action) {
+                                  switch (action) {
+                                    case 'edit':
+                                      _handleEdit(context, item);
+                                    case 'delete':
+                                      _handleDelete(context, item);
+                                    case 'resolve':
+                                      _handleResolve(
+                                        context,
+                                        item,
+                                        resolved: true,
+                                      );
+                                    case 'reopen':
+                                      _handleResolve(
+                                        context,
+                                        item,
+                                        resolved: false,
+                                      );
+                                    case 'report':
+                                      _handleReport(context, item);
+                                  }
+                                },
+                                itemBuilder: (menuContext) => [
+                                  if (mine && item.status == 'active')
+                                    PopupMenuItem<String>(
+                                      value: 'resolve',
+                                      child: ListTile(
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: const Icon(
+                                          Icons.check_circle_outline,
+                                        ),
+                                        title: Text(
+                                          item.type == 'lost'
+                                              ? 'Mark as found'
+                                              : 'Mark as returned',
                                         ),
                                       ),
-                                    if (mine && item.status == 'resolved')
-                                      const PopupMenuItem<String>(
-                                        value: 'reopen',
-                                        child: ListTile(
-                                          contentPadding: EdgeInsets.zero,
-                                          leading: Icon(Icons.undo),
-                                          title: Text('Put back on the board'),
-                                        ),
-                                      ),
+                                    ),
+                                  if (mine && item.status == 'resolved')
                                     const PopupMenuItem<String>(
+                                      value: 'reopen',
+                                      child: ListTile(
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: Icon(Icons.undo),
+                                        title: Text('Put back on the board'),
+                                      ),
+                                    ),
+                                  // Only the poster (or, for an older post,
+                                  // whoever has its secret code) can manage it.
+                                  if (mine || item.isLegacy) ...const [
+                                    PopupMenuItem<String>(
                                       value: 'edit',
                                       child: ListTile(
                                         contentPadding: EdgeInsets.zero,
@@ -425,7 +427,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
                                         title: Text('Edit'),
                                       ),
                                     ),
-                                    const PopupMenuItem<String>(
+                                    PopupMenuItem<String>(
                                       value: 'delete',
                                       child: ListTile(
                                         contentPadding: EdgeInsets.zero,
@@ -434,7 +436,17 @@ class _ListingsScreenState extends State<ListingsScreen> {
                                       ),
                                     ),
                                   ],
-                                ),
+                                  if (!mine)
+                                    const PopupMenuItem<String>(
+                                      value: 'report',
+                                      child: ListTile(
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: Icon(Icons.flag_outlined),
+                                        title: Text('Report post'),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ],
                           ),
 
@@ -619,6 +631,52 @@ class _ListingsScreenState extends State<ListingsScreen> {
         },
       ),
     );
+  }
+
+  /// Asks why the post is being reported, then files the report.
+  Future<void> _handleReport(
+    BuildContext sheetContext,
+    LostFoundItem item,
+  ) async {
+    final student = await CollabOwner.requireStudent(
+      context,
+      title: 'Sign in to report',
+      message:
+          'Reports are tied to your LGU account so admins can trust '
+          'them.',
+    );
+    if (student == null || !mounted) return;
+
+    final result = await showDialog<(String, String)>(
+      context: context,
+      builder: (_) => const _ReportDialog(),
+    );
+    if (result == null || !mounted) return;
+
+    try {
+      final filed = await _service.reportItem(
+        itemId: item.id,
+        reporterUid: student.uid,
+        reason: result.$1,
+        details: result.$2,
+      );
+      if (!mounted) return;
+      if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+      await showFlushbar(
+        context,
+        filed
+            ? 'Thanks. An admin will review this post.'
+            : 'You already reported this post.',
+        color: Colors.green.shade900,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      await showFlushbar(
+        context,
+        'Could not send the report: $e',
+        color: Colors.red.shade900,
+      );
+    }
   }
 
   Widget _infoRow(
@@ -1135,6 +1193,82 @@ class _ListingsScreenState extends State<ListingsScreen> {
             : highlight.withValues(alpha: isDark ? 0.25 : 0.45),
       ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    );
+  }
+}
+
+/// Picks a reason (and optional details) for reporting a post.
+/// Pops `(reason, details)`, or null when cancelled.
+class _ReportDialog extends StatefulWidget {
+  const _ReportDialog();
+
+  @override
+  State<_ReportDialog> createState() => _ReportDialogState();
+}
+
+class _ReportDialogState extends State<_ReportDialog> {
+  String? _reason;
+  final _details = TextEditingController();
+
+  @override
+  void dispose() {
+    _details.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: const Text('Report this post'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text("What's wrong with it?"),
+            const SizedBox(height: 8),
+            RadioGroup<String>(
+              groupValue: _reason,
+              onChanged: (v) => setState(() => _reason = v),
+              child: Column(
+                children: [
+                  for (final reason in LostFoundService.reportReasons)
+                    RadioListTile<String>(
+                      value: reason,
+                      title: Text(reason),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _details,
+              maxLength: 300,
+              maxLines: 3,
+              minLines: 1,
+              decoration: const InputDecoration(
+                labelText: 'More details (optional)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _reason == null
+              ? null
+              : () => Navigator.pop(context, (_reason!, _details.text)),
+          child: const Text('Report'),
+        ),
+      ],
     );
   }
 }

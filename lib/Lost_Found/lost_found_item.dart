@@ -26,6 +26,10 @@ class LostFoundItem {
   /// The student who posted it. Null on posts from before student sign-in;
   /// those are unlocked once with their secret code (see [secretKeyHash]).
   final String? ownerUid;
+
+  /// Poster's name and photo, copied from their profile when they posted.
+  final String ownerName;
+  final String? ownerPhotoUrl;
   final String secretKeyHash; // Legacy posts only: SHA-256 of the code
   final String status; // 'pending', 'active', 'rejected', 'resolved'
   final DateTime createdAt;
@@ -41,6 +45,8 @@ class LostFoundItem {
     required this.date,
     required this.whatsappNumber,
     required this.ownerUid,
+    this.ownerName = '',
+    this.ownerPhotoUrl,
     required this.secretKeyHash,
     required this.status,
     required this.createdAt,
@@ -60,6 +66,10 @@ class LostFoundItem {
       whatsappNumber: data['whatsappNumber'] as String? ?? '',
       ownerUid: (data['ownerUid'] as String?)?.isNotEmpty == true
           ? data['ownerUid'] as String
+          : null,
+      ownerName: (data['ownerName'] ?? '').toString(),
+      ownerPhotoUrl: (data['ownerPhotoUrl'] as String?)?.isNotEmpty == true
+          ? data['ownerPhotoUrl'] as String
           : null,
       secretKeyHash: data['secretKeyHash'] as String? ?? '',
       status: data['status'] as String? ?? 'pending',

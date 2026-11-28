@@ -18,10 +18,24 @@ class _AdminLostFoundState extends State<AdminLostFound> {
       .collection('lost_found_items');
   final _service = LostFoundService();
 
+  /// Report counts per post, read straight from the reports collection.
+  final Stream<Map<String, int>> _reportCounts = FirebaseFirestore.instance
+      .collection('lost_found_reports')
+      .snapshots()
+      .map((snap) {
+        final counts = <String, int>{};
+        for (final doc in snap.docs) {
+          final itemId = (doc.data()['itemId'] ?? '').toString();
+          if (itemId.isNotEmpty) counts[itemId] = (counts[itemId] ?? 0) + 1;
+        }
+        return counts;
+      });
+
   String _statusFilter = 'Pending';
 
   final List<String> _statusOptions = [
     'Pending',
+    'Reported',
     'Active',
     'Resolved',
     'Rejected',
@@ -79,50 +93,64 @@ class _AdminLostFoundState extends State<AdminLostFound> {
               ),
             ),
             Expanded(
-              child: StreamBuilder<QuerySnapshot>(
-                stream: _lostFoundRef
-                    .orderBy('createdAt', descending: true)
-                    .snapshots(),
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return Center(child: Text("Error: ${snapshot.error}"));
-                  }
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
+              child: StreamBuilder<Map<String, int>>(
+                stream: _reportCounts,
+                builder: (context, reportSnap) {
+                  final reportCounts = reportSnap.data ?? const {};
+                  return StreamBuilder<QuerySnapshot>(
+                    stream: _lostFoundRef
+                        .orderBy('createdAt', descending: true)
+                        .snapshots(),
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return Center(child: Text("Error: ${snapshot.error}"));
+                      }
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
 
-                  final docs = snapshot.data?.docs ?? [];
+                      final docs = snapshot.data?.docs ?? [];
 
-                  final filtered = _statusFilter == 'All'
-                      ? docs
-                      : docs.where((d) {
-                          final data = d.data() as Map<String, dynamic>;
-                          final status = (data['status'] ?? 'pending')
-                              .toString()
-                              .toLowerCase();
-                          return status == _statusFilter.toLowerCase();
-                        }).toList();
+                      final filtered = _statusFilter == 'All'
+                          ? docs
+                          : docs.where((d) {
+                              final data = d.data() as Map<String, dynamic>;
+                              if (_statusFilter == 'Reported') {
+                                return (reportCounts[d.id] ?? 0) > 0;
+                              }
+                              final status = (data['status'] ?? 'pending')
+                                  .toString()
+                                  .toLowerCase();
+                              return status == _statusFilter.toLowerCase();
+                            }).toList();
 
-                  if (filtered.isEmpty) {
-                    return Center(
-                      child: Text(
-                        "No $_statusFilter listings found",
-                        style: TextStyle(
-                          color: theme.colorScheme.onSurface.withValues(
-                            alpha: 0.6,
+                      if (filtered.isEmpty) {
+                        return Center(
+                          child: Text(
+                            "No $_statusFilter listings found",
+                            style: TextStyle(
+                              color: theme.colorScheme.onSurface.withValues(
+                                alpha: 0.6,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    );
-                  }
+                        );
+                      }
 
-                  return ListView.builder(
-                    padding: const EdgeInsets.all(12),
-                    itemCount: filtered.length,
-                    itemBuilder: (context, index) {
-                      final doc = filtered[index];
-                      final data = doc.data() as Map<String, dynamic>;
-                      return _buildListingCard(context, doc.id, data);
+                      return ListView.builder(
+                        padding: const EdgeInsets.all(12),
+                        itemCount: filtered.length,
+                        itemBuilder: (context, index) {
+                          final doc = filtered[index];
+                          final data = doc.data() as Map<String, dynamic>;
+                          return _buildListingCard(
+                            context,
+                            doc.id,
+                            data,
+                            reportCounts[doc.id] ?? 0,
+                          );
+                        },
+                      );
                     },
                   );
                 },
@@ -138,6 +166,7 @@ class _AdminLostFoundState extends State<AdminLostFound> {
     BuildContext context,
     String docId,
     Map<String, dynamic> data,
+    int reports,
   ) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -148,6 +177,7 @@ class _AdminLostFoundState extends State<AdminLostFound> {
     final String category = data['category'] ?? '';
     final String location = data['location'] ?? '';
     final String reportedDate = _reportedDate(data['createdAt']);
+    final String ownerName = (data['ownerName'] ?? '').toString();
     final List<dynamic> imageUrls = data['imageUrls'] ?? [];
     final String imageUrl = imageUrls.isNotEmpty ? imageUrls.first : '';
 
@@ -274,6 +304,8 @@ class _AdminLostFoundState extends State<AdminLostFound> {
                             _tag(context, Icons.category_outlined, category),
                           if (location.isNotEmpty)
                             _tag(context, Icons.location_on_outlined, location),
+                          if (ownerName.isNotEmpty)
+                            _tag(context, Icons.person_outline, ownerName),
                         ],
                       ),
                     ],
@@ -290,6 +322,15 @@ class _AdminLostFoundState extends State<AdminLostFound> {
               spacing: 8,
               runSpacing: 4,
               children: [
+                if (reports > 0)
+                  TextButton.icon(
+                    onPressed: () => _showReports(docId, title),
+                    icon: const Icon(Icons.flag, size: 18),
+                    label: Text('Reports ($reports)'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.red.shade600,
+                    ),
+                  ),
                 TextButton.icon(
                   onPressed: () => _showEditDialog(docId, data),
                   icon: const Icon(Icons.edit, size: 18),
@@ -367,6 +408,86 @@ class _AdminLostFoundState extends State<AdminLostFound> {
         ),
       ),
     );
+  }
+
+  /// Lists why students reported a post, with a way to clear the reports
+  /// once the post has been checked.
+  Future<void> _showReports(String docId, String title) async {
+    final dismiss = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Reports: $title'),
+        content: SizedBox(
+          width: 400,
+          child: FutureBuilder<List<Map<String, dynamic>>>(
+            future: _service.reportsFor(docId),
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return Text('Could not load reports: ${snap.error}');
+              }
+              if (!snap.hasData) {
+                return const SizedBox(
+                  height: 80,
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              final reports = snap.data!;
+              if (reports.isEmpty) return const Text('No reports left.');
+              return ListView.separated(
+                shrinkWrap: true,
+                itemCount: reports.length,
+                separatorBuilder: (_, _) => const Divider(height: 16),
+                itemBuilder: (context, i) {
+                  final r = reports[i];
+                  final details = (r['details'] ?? '').toString();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        (r['reason'] ?? 'No reason').toString(),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      if (details.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(details),
+                      ],
+                      const SizedBox(height: 2),
+                      Text(
+                        _reportedDate(r['createdAt']),
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ],
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Close'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Dismiss reports'),
+          ),
+        ],
+      ),
+    );
+    if (dismiss != true || !mounted) return;
+    try {
+      await _service.dismissReports(docId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Reports dismissed.')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not dismiss reports: $e')));
+    }
   }
 
   Widget _tag(BuildContext context, IconData icon, String label) {
