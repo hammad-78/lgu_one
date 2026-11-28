@@ -205,59 +205,32 @@ class NotificationService {
     });
   }
 
-  /// Opens the screen an E-Society notification is about: the student's
-  /// ventures, or the portal for society members.
-  static bool _openEsociety(BuildContext context, String? type) {
-    final Widget? screen = switch (type) {
-      _esocietyIdeaType => const VenturesScreen(initialTab: VenturesTab.mine),
-      _esocietyPortalType => const EsocietyPortalEntry(),
-      _ => null,
+  /// Opens the screen a notification is about. Lost & Found and Ventures
+  /// need a signed-in student, so those ask for sign-in first.
+  static Future<void> _openForType(BuildContext context, String? type) async {
+    final (Widget? screen, bool studentOnly) = switch (type) {
+      _esocietyIdeaType => (
+        const VenturesScreen(initialTab: VenturesTab.mine),
+        true,
+      ),
+      _esocietyPortalType => (const EsocietyPortalEntry(), false),
+      'collaboration' => (const VenturesScreen(), true),
+      'lost_found' => (const ListingsScreen(), true),
+      _ => (null, false),
     };
-    if (screen == null) return false;
+    if (screen == null) return;
+    if (studentOnly && !await LguEmailGate.ensureVerified(context)) return;
+    if (!context.mounted) return;
     Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
-    return true;
   }
 
   Future<void> handleMessageByPayload(
     BuildContext context,
     String? payload,
-  ) async {
-    if (_openEsociety(context, payload)) return;
-    if (payload == 'collaboration') {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => const VenturesScreen()),
-      );
-    } else if (payload == 'lost_found') {
-      if (!await LguEmailGate.ensureVerified(context)) return;
-      if (!context.mounted) return;
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => const ListingsScreen()),
-      );
-    }
-  }
+  ) => _openForType(context, payload);
 
-  Future<void> handleMessage(
-    BuildContext context,
-    RemoteMessage message,
-  ) async {
-    final type = message.data['type'];
-    if (_openEsociety(context, type)) return;
-    if (type == 'collaboration') {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => const VenturesScreen()),
-      );
-    } else if (type == 'lost_found') {
-      if (!await LguEmailGate.ensureVerified(context)) return;
-      if (!context.mounted) return;
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => const ListingsScreen()),
-      );
-    }
-  }
+  Future<void> handleMessage(BuildContext context, RemoteMessage message) =>
+      _openForType(context, message.data['type']);
 
   Future<void> setupInteractMessage(BuildContext context) async {
     // terminated state

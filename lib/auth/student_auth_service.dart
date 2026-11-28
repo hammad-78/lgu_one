@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:lgu_one/auth/lgu_email_gate.dart';
 import 'package:lgu_one/notification/notification_service.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// Thrown with a message that is safe to show to the user.
 class StudentAuthException implements Exception {
@@ -94,9 +93,6 @@ class StudentAuthService {
 
       await _saveProfile(user, isNew: credential.additionalUserInfo?.isNewUser);
 
-      // Lets Lost & Found and Collaboration open without asking again.
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(LguEmailGate.prefsKey, email);
       // So E-Society replies reach this phone.
       unawaited(NotificationService.linkTokenToUser(user.uid));
       return user;
