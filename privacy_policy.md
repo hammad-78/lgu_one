@@ -99,7 +99,7 @@ You can:
 - avoid submitting a phone number or photograph if you do not want it shared, and change the prefilled WhatsApp number on any post;
 - edit, delete, or mark as returned your own lost-and-found posts while signed in (older posts can be claimed once with their management code);
 - sign out at any time, or permanently delete your account, from the Account screen; and
-- request access, correction, or deletion of personal information by contacting [hammadalikhan9078@gmail.com].
+- request access, correction, or deletion of personal information by contacting hammadalikhan9078@gmail.com.
 
 To help us locate a submission, include the listing title or identifier, the email address used to contact us, and enough information to verify your request. We may need to verify your identity and may retain information where required by law or needed for security, fraud prevention, dispute resolution, or legal claims.
 
@@ -111,7 +111,7 @@ We use Firebase Authentication, access rules that limit each student to their ow
 
 8. Children
 
-The App is intended for university or college community members and is not directed to children under 13. We do not knowingly collect personal information from children under 13. If you believe a child has provided personal information, contact us at **[insert privacy or support email address]** so we can review and delete it where required.
+The App is intended for university or college community members and is not directed to children under 13. We do not knowingly collect personal information from children under 13. If you believe a child has provided personal information, contact us at hammadalikhan9078@gmail.com so we can review and delete it where required.
 
 If the App is made available to users under the applicable digital-consent age in a particular country, the publisher must update this section and the App's practices to satisfy that country's requirements before distribution there.
 
@@ -127,4 +127,4 @@ We may update this Privacy Policy when the App, its data practices, or legal req
 
 For privacy questions, requests, complaints, or deletion requests, contact:
 
-**Email:** [hammadalikhan9078@gmail.com]  
+**Email:** hammadalikhan9078@gmail.com  
