@@ -638,7 +638,7 @@ class _ListingsScreenState extends State<ListingsScreen> {
     BuildContext sheetContext,
     LostFoundItem item,
   ) async {
-    final student = await CollabOwner.requireStudent(
+    final student = await CollabOwner.requireActiveStudent(
       context,
       title: 'Sign in to report',
       message:

@@ -9,6 +9,7 @@ import 'package:lgu_one/admin/admin_lost_found.dart';
 import 'package:lgu_one/admin/admin_news_screen.dart';
 import 'package:lgu_one/admin/admin_notification_screen.dart';
 import 'package:lgu_one/admin/admin_societies_screen.dart';
+import 'package:lgu_one/admin/admin_users_screen.dart';
 import 'package:lgu_one/home_screen.dart';
 import 'package:lgu_one/utils/web_layout.dart';
 
@@ -379,6 +380,12 @@ class _AdminHomeState extends State<AdminHome> {
                             label: "Societies",
                             onTap: () =>
                                 _navigate(const AdminSocietiesScreen()),
+                          ),
+                          _buildActionButton(
+                            context: context,
+                            icon: Icons.people_outline,
+                            label: "Users",
+                            onTap: () => _navigate(const AdminUsersScreen()),
                           ),
                           _buildActionButton(
                             context: context,

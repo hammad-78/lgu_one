@@ -133,6 +133,17 @@ class StudentAuthService {
     await ref.set(data, SetOptions(merge: true));
   }
 
+  /// True when an admin has blocked [uid] from posting and reporting.
+  Future<bool> isBlocked(String uid) async {
+    try {
+      final snap = await _db.collection('users').doc(uid).get();
+      return snap.data()?['blocked'] == true;
+    } catch (_) {
+      // Can't tell: let the rules decide.
+      return false;
+    }
+  }
+
   /// Live profile document for the signed-in student.
   Stream<DocumentSnapshot<Map<String, dynamic>>> profileStream(String uid) =>
       _db.collection('users').doc(uid).snapshots();

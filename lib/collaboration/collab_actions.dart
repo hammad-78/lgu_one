@@ -21,7 +21,7 @@ class CollabActions {
 
   /// "Share an idea": signs the student in if needed, then opens the form.
   static Future<void> startCreate(BuildContext context) async {
-    final student = await CollabOwner.requireStudent(context);
+    final student = await CollabOwner.requireActiveStudent(context);
     if (student == null || !context.mounted) return;
     await shareIdea(context, student);
   }

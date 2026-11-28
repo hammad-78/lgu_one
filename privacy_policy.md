@@ -56,7 +56,7 @@ We use information to:
 
 3. Public content and sharing
 
-Some App content is designed to be shared with other users. Once a lost-and-found listing is approved, its title, description, category, typed location, date, photographs, and the WhatsApp number on the post are visible to other signed-in LGU students. Approved collaboration listings, including their contact number and poster name, may be visible to other App users. Your student profile is not shown to other students. Administrators may review and moderate submissions, see who posted them, and read reports about them.
+Some App content is designed to be shared with other users. Once a lost-and-found listing is approved, its title, description, category, typed location, date, photographs, and the WhatsApp number on the post are visible to other signed-in LGU students. Approved collaboration listings, including their contact number and poster name, may be visible to other App users. Your student profile is not shown to other students. Administrators may review and moderate submissions, see who posted them, and read reports about them. For moderation and support, administrators can also see a list of student accounts with each student's name, LGU email address, profile photo, when they joined and last signed in, how many posts they have made, and how many reports their posts have received. Administrators can block a student from posting and reporting (the student can still sign in and browse), and can delete a student's account when the student asks them to by email.
 
 We share information:
 

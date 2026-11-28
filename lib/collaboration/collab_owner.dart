@@ -41,4 +41,45 @@ class CollabOwner {
 
     return showStudentSignInDialog(context, title: title, message: message);
   }
+
+  /// Like [requireStudent], for creating something (a post, an idea, a
+  /// report): also returns null, with an explanation, when an admin has
+  /// blocked the student.
+  static Future<User?> requireActiveStudent(
+    BuildContext context, {
+    String title = 'Sign in to post',
+    String message =
+        'Posts are tied to your LGU Google account, so only you can edit '
+        'or delete them. No secret key needed.',
+  }) async {
+    final student = await requireStudent(
+      context,
+      title: title,
+      message: message,
+    );
+    if (student == null || !context.mounted) return null;
+    if (!await StudentAuthService.instance.isBlocked(student.uid)) {
+      return student;
+    }
+    if (context.mounted) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.block),
+          title: const Text("You can't post right now"),
+          content: const Text(
+            'An admin has blocked your account from posting and reporting. '
+            'If you think this is a mistake, contact LGU Connect support.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+    }
+    return null;
+  }
 }

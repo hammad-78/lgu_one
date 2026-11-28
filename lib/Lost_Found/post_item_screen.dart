@@ -208,7 +208,7 @@ class _PostItemScreenState extends State<PostItemScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     // The screen is only reachable signed in, but the session can end.
-    final student = await CollabOwner.requireStudent(
+    final student = await CollabOwner.requireActiveStudent(
       context,
       title: 'Sign in to post',
       message:
