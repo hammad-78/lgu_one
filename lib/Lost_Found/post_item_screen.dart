@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:lgu_one/auth/student_auth_service.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:lgu_one/collaboration/collab_owner.dart';
@@ -33,6 +35,32 @@ class _PostItemScreenState extends State<PostItemScreen> {
   DateTime _date = DateTime.now();
   File? _image;
   bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _prefillWhatsapp();
+  }
+
+  /// Fills the WhatsApp number from the student's profile. They can still
+  /// change it; nothing is filled over what they already typed.
+  Future<void> _prefillWhatsapp() async {
+    final student = StudentAuthService.instance.currentStudent;
+    if (student == null) return;
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(student.uid)
+          .get();
+      final saved = (snap.data()?['phone'] ?? '').toString();
+      if (!mounted || saved.isEmpty || _whatsappController.text.isNotEmpty) {
+        return;
+      }
+      _whatsappController.text = displayPakistaniPhone(saved);
+    } catch (_) {
+      // No profile number: the student types it in.
+    }
+  }
 
   @override
   void dispose() {
@@ -174,16 +202,7 @@ class _PostItemScreenState extends State<PostItemScreen> {
     if (picked != null) setState(() => _date = picked);
   }
 
-  String? _validateWhatsapp(String? value) {
-    if (value == null || value.trim().isEmpty) {
-      return 'WhatsApp number is required';
-    }
-    final pattern = RegExp(r'^03\d{2} \d{3} \d{4}$');
-    if (!pattern.hasMatch(value.trim())) {
-      return 'Use a Pakistani mobile number, e.g. 0300 123 4567';
-    }
-    return null;
-  }
+  String? _validateWhatsapp(String? value) => pakistaniMobileError(value);
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
@@ -202,7 +221,7 @@ class _PostItemScreenState extends State<PostItemScreen> {
     try {
       final token = await _notificationService.getDeviceToken();
       await _service.postItem(
-        ownerUid: student.uid,
+        owner: student,
         type: _type,
         category: _category,
         title: _titleController.text.trim(),

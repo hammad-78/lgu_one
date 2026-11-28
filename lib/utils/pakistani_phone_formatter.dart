@@ -67,3 +67,14 @@ String displayPakistaniPhone(String value) {
       )
       .text;
 }
+
+/// Error text for a Pakistani mobile number typed as "0300 123 4567", or
+/// null when it's fine. An empty value is fine unless [required].
+String? pakistaniMobileError(String? value, {bool required = true}) {
+  final text = (value ?? '').trim();
+  if (text.isEmpty) return required ? 'Phone number is required' : null;
+  if (!RegExp(r'^03\d{2} \d{3} \d{4}$').hasMatch(text)) {
+    return 'Use a Pakistani mobile number, e.g. 0300 123 4567';
+  }
+  return null;
+}

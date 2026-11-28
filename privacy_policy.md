@@ -11,9 +11,13 @@ We collect only the information needed to provide the App's campus services, pub
 
 Information you provide
 
-- **Student email address:** The App may ask for an LGU student email address to apply its student-access check. The current student email check stores the remembered address on your device for convenience; it is not used as a student Firebase account and is not sent to our Firestore database by that check.
-- **Lost and found submissions:** title, description, category, lost/found type, typed location, relevant date, WhatsApp number, photographs you select or take, and a private edit/delete code. A one-way hash of the lost-and-found code is stored so the code itself is not stored in that field.
-- **Collaboration submissions:** title, description, category, required and existing member counts, required roles, WhatsApp number, a submission management key, and the device notification token associated with the submission when available.
+- **Student account:** Lost and found, Ventures (collaboration), and E-Society features require you to sign in with your LGU Google account (an email address ending in `.lgu.edu.pk`). Through Google Sign-In and Firebase Authentication we receive your name, LGU email address, Google profile photo, and a Firebase user identifier. Accounts with any other email address are signed out immediately and no profile is kept for them.
+- **Student profile:** When you sign in, we create a profile containing your name, LGU email address, profile photo, and the time of your last sign-in. You may also add, change, or remove a degree program, semester, short bio, your own profile photo (which replaces your Google photo), and a WhatsApp number. All of these extra details are optional. Your profile is stored in Cloud Firestore and your own photo in Firebase Storage. Other students cannot open your profile; the App and the administrators use it as described in this policy.
+- **WhatsApp number in your profile:** If you add one, the App fills it in for you when you create a lost-and-found post. You can change or remove it on each post before submitting, and the number on a post is the one other users see. Removing it from your profile does not change posts you have already made.
+- **Lost and found submissions:** title, description, category, lost/found type, typed location, relevant date, WhatsApp number, and photographs you select or take. Each post is linked to your student account, together with your name and profile photo at the time of posting, so that only you (and administrators) can edit or delete it. Other students do not see who posted an item; administrators do. Posts made before student sign-in were protected by a private edit/delete code, of which only a one-way hash was stored; such a post is linked to your account the first time you unlock it with its code, and the hash is then removed.
+- **Reports:** If you report a lost-and-found post, we store the post it concerns, the reason you choose, any details you add, the time, and your user identifier, so each student can report a post only once. Reports are visible only to administrators, who are notified so they can review the post.
+- **Collaboration submissions:** title, description, category, required and existing member counts, required roles, WhatsApp number, and your name and user identifier as the poster. Older posts made before student sign-in may instead carry a submission management key and the device notification token associated with the submission.
+- **E-Society ideas:** If you send an idea to the Entrepreneurship Society, it includes your name, LGU email address, profile photo, degree program, semester, WhatsApp number, and the idea's details. Only you and the society's portal members (and administrators) can see it.
 - **Recommendations:** category, title, free-text details, and submission time.
 - **Administrator information:** administrator email and password are processed by Firebase Authentication. Authorized administrator records may also contain a name, role, or administrator identifier.
 - **Content managed by administrators:** events, jobs, news, societies, locations, dates, links, photographs, and contact details such as a society president's WhatsApp number.
@@ -22,7 +26,7 @@ Do not include sensitive personal information, passwords, government identifiers
 
 Information collected automatically
 
-- **Push-notification device token:** When notifications are enabled, Firebase Cloud Messaging provides a device token. We store the token, platform, and, where available, an associated Firebase user identifier so we can send App announcements and service notifications.
+- **Push-notification device token:** When notifications are enabled, Firebase Cloud Messaging provides a device token. We store the token, platform, and, while you are signed in, your Firebase user identifier, so we can send App announcements and personal notifications (for example, that your lost-and-found post was approved or not approved, or an E-Society reply). Signing out unlinks the token from your account.
 - **Notification state:** The App stores notification read-state identifiers locally on your device.
 - **Technical and service information:** Firebase, the operating system, and hosting providers may process technical information needed to deliver, secure, and maintain their services, such as request metadata, timestamps, device/platform information, and service logs. We do not use a separate analytics or crash-reporting SDK in the current App.
 
@@ -36,7 +40,11 @@ The App includes a student portal in a web view that loads `student.lgu.edu.pk`.
 
 We use information to:
 
-- provide, display, moderate, and manage lost-and-found and collaboration listings;
+- create and maintain your student account and profile, and confirm that you are an LGU student;
+- fill in your WhatsApp number when you create a lost-and-found post;
+- provide, display, moderate, and manage lost-and-found and collaboration listings, and let you manage your own posts;
+- review reported posts and keep the community safe;
+- send you personal notifications about your own posts and ideas;
 - allow users to contact a submitter through WhatsApp when the submitter has provided a WhatsApp number;
 - publish campus events, jobs, news, society information, and recommendations;
 - send general announcements, listing updates, and event reminders when notifications are enabled;
@@ -48,11 +56,11 @@ We use information to:
 
 3. Public content and sharing
 
-Some App content is designed to be publicly readable. Once a listing is approved or published, its title, description, category, typed location, date, photographs, and provided contact number may be visible to other App users or anyone who can access the public App data. Administrators may review and moderate submissions.
+Some App content is designed to be shared with other users. Once a lost-and-found listing is approved, its title, description, category, typed location, date, photographs, and the WhatsApp number on the post are visible to other signed-in LGU students. Approved collaboration listings, including their contact number and poster name, may be visible to other App users. Your student profile is not shown to other students. Administrators may review and moderate submissions, see who posted them, and read reports about them.
 
 We share information:
 
-- **With Google Firebase:** We use Firebase Authentication, Cloud Firestore, Firebase Storage, Firebase Cloud Messaging, and server-side Firebase Cloud Functions to authenticate administrators, store content and images, deliver notifications, and operate the App.
+- **With Google Firebase:** We use Firebase Authentication (including Google Sign-In), Cloud Firestore, Firebase Storage, Firebase Cloud Messaging, and server-side Firebase Cloud Functions to sign in students and administrators, store profiles, content and images, deliver notifications, and operate the App.
 - **With Google Gemini (AI):** Administrators can import a shared post (its text and images) to fill in news or job details automatically. That content is sent to Google's Gemini API through Firebase AI Logic for processing, and Firebase App Check is used to confirm requests come from the genuine App. This feature is only available to administrators; student submissions are not sent to Gemini. Google processes this content under its own terms and privacy policy.
 - **With notification providers:** Device tokens and notification content are processed by Firebase Cloud Messaging so messages can be delivered to registered devices. Notifications are broadcast generally rather than targeted based on a personal profile, except where the relevant service behavior requires a token.
 - **With WhatsApp:** If you tap a WhatsApp contact action, the selected phone number and message are passed to WhatsApp or its `wa.me` service. WhatsApp processes that information under its own privacy policy.
@@ -76,7 +84,9 @@ You can use many App features without granting optional camera, photo, or notifi
 
 We retain information for as long as needed to provide the service, moderate and maintain community records, resolve disputes, comply with legal obligations, and protect the App. Retention depends on the type of information and the operational needs of the service.
 
-The current notification history is limited by the backend to the most recent 20 notification records. Local remembered email and notification read-state can be removed from the device through the App's available clear/reset action or by clearing the App's local data in device settings.
+The current notification history is limited by the backend to the most recent 20 notification records. Notification read-state stored on your device can be removed through the App's available clear/reset action or by clearing the App's local data in device settings.
+
+Your student profile is kept while your account exists. Optional profile details are removed as soon as you clear them and save, and your own profile photo is deleted from storage when you remove it. Reports are deleted when an administrator dismisses them.
 
 Public submissions may remain available until they are removed by the submitter where the feature allows it, by an administrator, or after a deletion request is reviewed. Backups, logs, and copies maintained by Firebase or other providers may persist for a limited period after deletion under their retention and backup processes.
 
@@ -85,17 +95,19 @@ Public submissions may remain available until they are removed by the submitter 
 You can:
 
 - decline or revoke camera, photo, notification, and other device permissions in system settings;
-- avoid submitting a phone number or photograph if you do not want it published;
-- use the available lost-and-found edit/delete flow with the listing's management code; and
+- view and edit your profile, and add, change, or remove its optional details (including your WhatsApp number and profile photo), from the Account screen;
+- avoid submitting a phone number or photograph if you do not want it shared, and change the prefilled WhatsApp number on any post;
+- edit, delete, or mark as returned your own lost-and-found posts while signed in (older posts can be claimed once with their management code);
+- sign out at any time, or permanently delete your account, from the Account screen; and
 - request access, correction, or deletion of personal information by contacting [hammadalikhan9078@gmail.com].
 
 To help us locate a submission, include the listing title or identifier, the email address used to contact us, and enough information to verify your request. We may need to verify your identity and may retain information where required by law or needed for security, fraud prevention, dispute resolution, or legal claims.
 
-The App does not currently provide a general in-App account-deletion or data-export feature for students. A deletion request can therefore be submitted through the contact above. Administrator accounts are managed through the responsible institution and Firebase Authentication; administrators should contact the publisher to request account or associated-data deletion.
+**Deleting your account:** You can delete your student account at any time in the App under Account → Delete account. This permanently deletes your sign-in account, your profile and profile photo, your WhatsApp number, your lost-and-found posts (with their photos and any reports about them), the reports you made, your collaboration posts, and your E-Society ideas, and stops personal notifications to your devices. Deletion normally finishes within a few minutes. If you can't use the App, email the contact above from your LGU email address and we will delete your account for you. Copies in backups or provider logs may persist for a limited period as described in Retention. The App does not currently provide a data-export feature; you can request a copy of your information through the contact above. Administrator accounts are managed through the responsible institution and Firebase Authentication; administrators should contact the publisher to request account or associated-data deletion.
 
 7. Security
 
-We use Firebase Authentication, access rules, server-side functions, hashing for lost-and-found management codes, and encrypted connections provided by the platform and service providers. No method of transmission or storage is completely secure. You are responsible for keeping any submission management key private and for not posting information that you do not want publicly visible.
+We use Firebase Authentication, access rules that limit each student to their own profile and posts, server-side functions, hashing for older lost-and-found management codes, and encrypted connections provided by the platform and service providers. Lost-and-found listings can be read only by signed-in LGU students and administrators. No method of transmission or storage is completely secure. You are responsible for keeping your Google account and any older submission management key private, and for not posting information that you do not want other users to see.
 
 8. Children
 

@@ -3,6 +3,8 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const admin = require("firebase-admin");
 const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
+const { getAuth } = require("firebase-admin/auth");
+const { getStorage } = require("firebase-admin/storage");
 
 if (!admin.apps || !admin.apps.length) {
     admin.initializeApp();
@@ -502,6 +504,104 @@ exports.sendDailyEventReminders = onSchedule(
             console.error('Error sending daily event reminders:', error);
         }
 
+        return null;
+    }
+);
+
+/**
+ * A student reported a Lost & Found post: tell the admins so they can
+ * review it. The admin screen counts reports from the reports collection.
+ */
+exports.onLostFoundReportCreated = onDocumentCreated(
+    'lost_found_reports/{reportId}',
+    async (event) => {
+        const report = event.data ? event.data.data() : null;
+        if (!report || !report.itemId) return null;
+
+        const item = await db.collection('lost_found_items').doc(String(report.itemId)).get();
+        if (!item.exists) return null;
+
+        const admins = await db.collection('admins').get();
+        const title = String(item.data().title || 'A post').slice(0, 80);
+        const reason = String(report.reason || 'No reason').slice(0, 80);
+        await sendToUsers(
+            admins.docs.map(doc => doc.id),
+            'Lost & Found post reported',
+            `"${title}" was reported: ${reason}. Review it under Reported.`,
+            'admin_lost_found_report',
+        );
+        return null;
+    }
+);
+
+/**
+ * Deletes everything that belongs to a student account. The app creates
+ * account_deletion_requests/{uid} (only the signed-in student can, for
+ * their own uid) and signs out; this removes their profile and photo,
+ * their Lost & Found posts (with photos and the reports on them), their
+ * reports, Ventures posts and E-Society ideas, unlinks their devices from
+ * personal notifications, and finally deletes the sign-in account.
+ * Admin accounts are never deleted this way. On failure the request is
+ * kept with the error so it can be retried or finished by hand.
+ */
+exports.onAccountDeletionRequested = onDocumentCreated(
+    'account_deletion_requests/{uid}',
+    async (event) => {
+        const uid = event.params.uid;
+        const requestRef = event.data.ref;
+        const bucket = getStorage().bucket();
+
+        const deleteWhere = async (collection, field, value) => {
+            const snap = await db.collection(collection).where(field, '==', value).get();
+            await Promise.all(snap.docs.map(doc => doc.ref.delete()));
+            return snap.docs;
+        };
+
+        try {
+            const adminDoc = await db.collection('admins').doc(uid).get();
+            if (adminDoc.exists) {
+                await requestRef.set({ error: 'Admin accounts are not deleted here.' }, { merge: true });
+                return null;
+            }
+
+            // Lost & Found posts, their photos, and reports about them.
+            const posts = await db.collection('lost_found_items').where('ownerUid', '==', uid).get();
+            for (const post of posts.docs) {
+                await bucket.deleteFiles({ prefix: `lost_found/${post.id}/` });
+                await deleteWhere('lost_found_reports', 'itemId', post.id);
+                await post.ref.delete();
+            }
+            await deleteWhere('lost_found_reports', 'reporterUid', uid);
+
+            // Ventures posts (with any society reviews) and E-Society ideas.
+            const collabs = await db.collection('collaborations').where('info.ownerUid', '==', uid).get();
+            for (const collab of collabs.docs) {
+                await db.recursiveDelete(collab.ref);
+            }
+            await deleteWhere('esociety_ideas', 'studentUid', uid);
+            await deleteWhere('timetable_reminders', 'userId', uid);
+
+            // Keep the devices for general announcements, but not personal ones.
+            const tokens = await db.collection('device_tokens').where('userId', '==', uid).get();
+            await Promise.all(tokens.docs.map(doc => doc.ref.update({ userId: FieldValue.delete() })));
+
+            // Profile and photo.
+            await bucket.file(`profile_photos/${uid}.jpg`).delete({ ignoreNotFound: true });
+            await db.collection('users').doc(uid).delete();
+
+            // The sign-in account itself.
+            try {
+                await getAuth().deleteUser(uid);
+            } catch (error) {
+                if (error.code !== 'auth/user-not-found') throw error;
+            }
+
+            await requestRef.delete();
+            console.log(`Deleted student account ${uid}.`);
+        } catch (error) {
+            console.error(`Account deletion for ${uid} failed:`, error);
+            await requestRef.set({ error: String(error.message || error) }, { merge: true });
+        }
         return null;
     }
 );

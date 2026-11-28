@@ -8,6 +8,7 @@ import 'package:lgu_one/auth/profile_photo.dart';
 import 'package:lgu_one/auth/profile_setup_view.dart';
 import 'package:lgu_one/auth/student_auth_service.dart';
 import 'package:lgu_one/utils/flushbar.dart';
+import 'package:lgu_one/utils/pakistani_phone_formatter.dart';
 import 'package:lgu_one/utils/web_layout.dart';
 
 /// The signed-in student's account page. Opens read-only; the Edit button on
@@ -29,6 +30,7 @@ class _StudentProfileViewState extends State<StudentProfileView> {
   final _name = TextEditingController();
   final _degree = TextEditingController();
   final _bio = TextEditingController();
+  final _phone = TextEditingController();
   int? _semester;
   String? _photoUrl;
 
@@ -48,7 +50,7 @@ class _StudentProfileViewState extends State<StudentProfileView> {
     super.initState();
     _photoUrl = widget.user.photoURL;
     _name.text = widget.user.displayName ?? '';
-    for (final c in [_name, _degree, _bio]) {
+    for (final c in [_name, _degree, _bio, _phone]) {
       c.addListener(_refresh);
     }
     _sub = StudentAuthService.instance.profileStream(widget.user.uid).listen((
@@ -75,6 +77,7 @@ class _StudentProfileViewState extends State<StudentProfileView> {
         : (widget.user.displayName ?? '');
     _degree.text = (_data['degree'] ?? '').toString();
     _bio.text = (_data['bio'] ?? '').toString();
+    _phone.text = displayPakistaniPhone((_data['phone'] ?? '').toString());
     final sem = _data['semester'];
     _semester = (sem is int && sem >= 1 && sem <= _maxSemester) ? sem : null;
     // A saved null means the student removed their photo, so only fall back
@@ -88,6 +91,7 @@ class _StudentProfileViewState extends State<StudentProfileView> {
     _name.dispose();
     _degree.dispose();
     _bio.dispose();
+    _phone.dispose();
     super.dispose();
   }
 
@@ -106,8 +110,9 @@ class _StudentProfileViewState extends State<StudentProfileView> {
       _degree.text.trim().isNotEmpty,
       _semester != null,
       _bio.text.trim().isNotEmpty,
+      _phone.text.trim().isNotEmpty,
     ].where((v) => v).length;
-    return done / 4;
+    return done / 5;
   }
 
   void _startEditing() => setState(() => _editing = true);
@@ -129,9 +134,7 @@ class _StudentProfileViewState extends State<StudentProfileView> {
     try {
       // Photo first: if Storage refuses, nothing else is half-saved.
       if (_pendingRemove) {
-        await StudentAuthService.instance.removeProfilePhoto(
-          widget.user.uid,
-        );
+        await StudentAuthService.instance.removeProfilePhoto(widget.user.uid);
         _photoUrl = null;
       } else if (_pendingPhoto != null) {
         _photoUrl = await StudentAuthService.instance.uploadProfilePhoto(
@@ -147,6 +150,7 @@ class _StudentProfileViewState extends State<StudentProfileView> {
         degree: _degree.text,
         semester: _semester,
         bio: _bio.text,
+        phone: _phone.text,
       );
       if (!mounted) return;
       setState(() {
@@ -315,6 +319,72 @@ class _StudentProfileViewState extends State<StudentProfileView> {
     if (ok == true) await StudentAuthService.instance.signOut();
   }
 
+  Future<void> _deleteAccount() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: Icon(Icons.warning_amber_rounded, color: Colors.red.shade600),
+        title: const Text('Delete your account?'),
+        content: const Text(
+          'This permanently deletes your LGU Connect account and everything '
+          'linked to it:\n\n'
+          '• your profile, photo and WhatsApp number\n'
+          '• your Lost & Found posts and reports\n'
+          '• your Ventures posts and E-Society ideas\n\n'
+          "This can't be undone. You can sign in again later, but you'll "
+          'start with a new, empty account.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.red.shade600,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete account'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    // This screen goes away once signed out, so keep the messenger.
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _saving = true);
+    try {
+      await StudentAuthService.instance.deleteAccount();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Your account is being deleted. This takes a few moments.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      await showFlushbar(
+        context,
+        e is StudentAuthException
+            ? e.message
+            : 'Could not delete your account. Please try again.',
+        color: Colors.red.shade900,
+        icon: Icons.error_outline,
+      );
+    }
+  }
+
+  Widget _deleteAccountButton() => TextButton.icon(
+    onPressed: _saving ? null : _deleteAccount,
+    style: TextButton.styleFrom(foregroundColor: Colors.red.shade600),
+    icon: const Icon(Icons.delete_forever_outlined, size: 18),
+    label: const Text('Delete account'),
+  );
+
   PreferredSizeWidget _appBar(ThemeData theme) {
     if (!_editing) return AppBar(title: const Text('Account'));
 
@@ -404,6 +474,7 @@ class _StudentProfileViewState extends State<StudentProfileView> {
                 children: [
                   _nameField(theme),
                   _emailField(theme),
+                  _phoneField(theme),
                   _universityField(theme),
                 ],
               ),
@@ -424,6 +495,8 @@ class _StudentProfileViewState extends State<StudentProfileView> {
               if (!_editing) ...[
                 const SizedBox(height: 24),
                 _signOutButton(),
+                const SizedBox(height: 8),
+                Center(child: _deleteAccountButton()),
               ],
             ],
           ),
@@ -633,6 +706,12 @@ class _StudentProfileViewState extends State<StudentProfileView> {
                       label: const Text('Sign out'),
                     ),
                   ),
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: _deleteAccountButton(),
+                  ),
                 ],
               ],
             ),
@@ -664,7 +743,7 @@ class _StudentProfileViewState extends State<StudentProfileView> {
             const SizedBox(height: 18),
             pair(_nameField(theme), _emailField(theme)),
             const SizedBox(height: 16),
-            _universityField(theme),
+            pair(_phoneField(theme), _universityField(theme)),
             const SizedBox(height: 34),
             _groupHeading(theme, Icons.school_outlined, 'Academic details'),
             const SizedBox(height: 18),
@@ -710,6 +789,21 @@ class _StudentProfileViewState extends State<StudentProfileView> {
 
   Widget _emailField(ThemeData theme) =>
       _locked(theme, 'Email', Icons.mail_outline, widget.user.email ?? '');
+
+  Widget _phoneField(ThemeData theme) => TextFormField(
+    controller: _phone,
+    readOnly: !_editing,
+    keyboardType: TextInputType.phone,
+    textInputAction: TextInputAction.next,
+    inputFormatters: [PakistaniPhoneFormatter()],
+    decoration: _decoration(
+      theme,
+      label: 'WhatsApp number',
+      icon: Icons.phone_outlined,
+      hint: _editing ? '0300 123 4567' : 'Not set',
+    ),
+    validator: (v) => pakistaniMobileError(v, required: false),
+  );
 
   Widget _universityField(ThemeData theme) => _locked(
     theme,

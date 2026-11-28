@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:lgu_one/auth/student_auth_service.dart';
+import 'package:lgu_one/utils/pakistani_phone_formatter.dart';
 import 'package:lgu_one/utils/flushbar.dart';
 
 /// Shown once, right after a student's first sign-in: confirms their name and
@@ -31,6 +32,7 @@ class _ProfileSetupViewState extends State<ProfileSetupView> {
   );
   final _degree = TextEditingController();
   final _bio = TextEditingController();
+  final _phone = TextEditingController();
   int? _semester;
   bool _busy = false;
 
@@ -39,6 +41,7 @@ class _ProfileSetupViewState extends State<ProfileSetupView> {
     _name.dispose();
     _degree.dispose();
     _bio.dispose();
+    _phone.dispose();
     super.dispose();
   }
 
@@ -59,6 +62,7 @@ class _ProfileSetupViewState extends State<ProfileSetupView> {
         degree: _degree.text,
         semester: _semester,
         bio: _bio.text,
+        phone: _phone.text,
       );
     } catch (_) {
       if (!mounted) return;
@@ -140,9 +144,28 @@ class _ProfileSetupViewState extends State<ProfileSetupView> {
                         label: 'Name',
                         icon: Icons.badge_outlined,
                       ).copyWith(counterText: ''),
-                      validator: (v) => (v ?? '').trim().isEmpty
-                          ? 'Name is required'
-                          : null,
+                      validator: (v) =>
+                          (v ?? '').trim().isEmpty ? 'Name is required' : null,
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _phone,
+                      keyboardType: TextInputType.phone,
+                      textInputAction: TextInputAction.next,
+                      inputFormatters: [PakistaniPhoneFormatter()],
+                      decoration:
+                          _decoration(
+                            theme,
+                            label: 'WhatsApp number',
+                            icon: Icons.phone_outlined,
+                            hint: '0300 123 4567',
+                          ).copyWith(
+                            helperText:
+                                'Filled in for you when you post in '
+                                'Lost & Found. Optional.',
+                          ),
+                      validator: (v) =>
+                          pakistaniMobileError(v, required: false),
                     ),
                     const SizedBox(height: 16),
                     TextFormField(

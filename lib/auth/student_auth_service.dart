@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:lgu_one/auth/lgu_email_gate.dart';
 import 'package:lgu_one/notification/notification_service.dart';
+import 'package:lgu_one/utils/pakistani_phone_formatter.dart';
 
 /// Thrown with a message that is safe to show to the user.
 class StudentAuthException implements Exception {
@@ -143,12 +144,15 @@ class StudentAuthService {
     required String degree,
     required int? semester,
     required String bio,
+    required String phone,
   }) {
     return _db.collection('users').doc(uid).set({
       'name': name.trim(),
       'degree': degree.trim(),
       'semester': semester,
       'bio': bio.trim(),
+      // Stored as international digits (923001234567), or '' when not set.
+      'phone': canonicalPakistaniPhone(phone),
       // Saving the profile counts as finishing first-time setup.
       'setupDone': true,
       'updatedAt': FieldValue.serverTimestamp(),
@@ -205,6 +209,20 @@ class StudentAuthService {
       'customPhoto': true,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+  }
+
+  /// Permanently deletes the signed-in student's account. Files a deletion
+  /// request that a Cloud Function carries out (profile, photo, posts,
+  /// reports, ideas and the sign-in account), then signs out here.
+  Future<void> deleteAccount() async {
+    final student = currentStudent;
+    if (student == null) {
+      throw const StudentAuthException('Sign in again to delete your account.');
+    }
+    await _db.collection('account_deletion_requests').doc(student.uid).set({
+      'requestedAt': FieldValue.serverTimestamp(),
+    });
+    await signOut();
   }
 
   Future<void> signOut() async {
