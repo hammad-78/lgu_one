@@ -1,6 +1,6 @@
 # Privacy Policy for LGU Connect
 
-**Last updated:** September 17, 2026
+**Last updated:** November 28, 2026
 
 This Privacy Policy explains how LGU-Connect team collects, uses, shares, and protects information when you use the LGU Connect mobile application (the "App").
 
@@ -53,6 +53,7 @@ Some App content is designed to be publicly readable. Once a listing is approved
 We share information:
 
 - **With Google Firebase:** We use Firebase Authentication, Cloud Firestore, Firebase Storage, Firebase Cloud Messaging, and server-side Firebase Cloud Functions to authenticate administrators, store content and images, deliver notifications, and operate the App.
+- **With Google Gemini (AI):** Administrators can import a shared post (its text and images) to fill in news or job details automatically. That content is sent to Google's Gemini API through Firebase AI Logic for processing, and Firebase App Check is used to confirm requests come from the genuine App. This feature is only available to administrators; student submissions are not sent to Gemini. Google processes this content under its own terms and privacy policy.
 - **With notification providers:** Device tokens and notification content are processed by Firebase Cloud Messaging so messages can be delivered to registered devices. Notifications are broadcast generally rather than targeted based on a personal profile, except where the relevant service behavior requires a token.
 - **With WhatsApp:** If you tap a WhatsApp contact action, the selected phone number and message are passed to WhatsApp or its `wa.me` service. WhatsApp processes that information under its own privacy policy.
 - **With service providers and authorities:** We may use hosting, storage, security, support, or legal service providers, and may disclose information when required by law, to protect users, or to investigate fraud, abuse, or security incidents.
