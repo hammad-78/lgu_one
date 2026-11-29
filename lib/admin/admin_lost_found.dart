@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:lgu_one/utils/storage_cleanup.dart';
 import 'package:intl/intl.dart';
 import '../Lost_Found/lost_found_item.dart';
 import '../Lost_Found/lost_found_service.dart';
@@ -681,7 +682,19 @@ class _AdminLostFoundState extends State<AdminLostFound> {
 
   Future<void> _deleteListing(String docId) async {
     try {
+      final doc = await _lostFoundRef.doc(docId).get();
+      final images = List<String>.from(
+        (doc.data() as Map<String, dynamic>?)?['imageUrls'] as List? ??
+            const [],
+      );
       await _lostFoundRef.doc(docId).delete();
+      // Its photos, and any reports about it.
+      for (final url in images) {
+        await deleteStorageFile(url);
+      }
+      try {
+        await _service.dismissReports(docId);
+      } catch (_) {}
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text("Listing permanently deleted")),

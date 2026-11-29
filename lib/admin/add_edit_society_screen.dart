@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:lgu_one/utils/storage_cleanup.dart';
 import '../utils/web_layout.dart';
 
 class AddEditSocietyScreen extends StatefulWidget {
@@ -67,6 +68,10 @@ class _AddEditSocietyScreenState extends State<AddEditSocietyScreen> {
       final societies = FirebaseFirestore.instance.collection('societies');
       if (_isEditing) {
         await societies.doc(widget.societyId).update(data);
+        await deleteReplacedStorageFile(
+          widget.societyData?['imageUrl'] as String?,
+          data['imageUrl'] as String?,
+        );
       } else {
         data['createdAt'] = FieldValue.serverTimestamp();
         await societies.add(data);

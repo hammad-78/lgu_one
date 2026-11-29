@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:lgu_one/utils/storage_cleanup.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lgu_one/jobs/model.dart';
 import 'package:lgu_one/admin/share_import/ai_draft_banner.dart';
@@ -804,14 +805,17 @@ class _AdminJobsScreenState extends State<AdminJobsScreen> {
                   if (job.id != null) {
                     final messenger = ScaffoldMessenger.of(context);
                     Navigator.pop(context);
+                    final newImage = imageEditController.text.trim();
                     await _jobsRef.doc(job.id).update({
                       'title': titleEditController.text.trim(),
                       'description': descEditController.text.trim(),
                       'link': linkEditController.text.trim(),
-                      'image': imageEditController.text.trim(),
+                      'image': newImage,
                       if (expiryDate != null)
                         'expiryDate': Timestamp.fromDate(expiryDate!),
                     });
+                    // The old image, if it was replaced or removed.
+                    await deleteReplacedStorageFile(job.image, newImage);
                     messenger.showSnackBar(
                       const SnackBar(content: Text("Opportunity updated")),
                     );
@@ -850,7 +854,10 @@ class _AdminJobsScreenState extends State<AdminJobsScreen> {
               onPressed: () async {
                 final messenger = ScaffoldMessenger.of(context);
                 Navigator.pop(context);
+                final doc = await _jobsRef.doc(docId).get();
+                final image = (doc.data() as Map<String, dynamic>?)?['image'];
                 await _jobsRef.doc(docId).delete();
+                await deleteStorageFile(image as String?);
                 messenger.showSnackBar(
                   const SnackBar(content: Text("Opportunity deleted")),
                 );

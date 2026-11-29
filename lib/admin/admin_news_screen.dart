@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:lgu_one/utils/storage_cleanup.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:lgu_one/news_section/news_model.dart';
@@ -962,15 +963,18 @@ class _AdminNewsScreenState extends State<AdminNewsScreen> {
                 ElevatedButton(
                   onPressed: () async {
                     if (news.id != null) {
+                      final newImage = imageEditController.text.trim();
                       await _newsRef.doc(news.id).update({
                         'title': titleEditController.text.trim(),
                         'description': descEditController.text.trim(),
                         'type': typeValue,
                         'date': dateEditController.text.trim(),
-                        'image': imageEditController.text.trim(),
+                        'image': newImage,
                         if (expiryDate != null)
                           'expiryDate': Timestamp.fromDate(expiryDate!),
                       });
+                      // The old image, if it was replaced or removed.
+                      await deleteReplacedStorageFile(news.image, newImage);
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text("News updated")),
@@ -1013,7 +1017,10 @@ class _AdminNewsScreenState extends State<AdminNewsScreen> {
               onPressed: () async {
                 final messenger = ScaffoldMessenger.of(context);
                 Navigator.pop(context);
+                final doc = await _newsRef.doc(docId).get();
+                final image = (doc.data() as Map<String, dynamic>?)?['image'];
                 await _newsRef.doc(docId).delete();
+                await deleteStorageFile(image as String?);
                 messenger.showSnackBar(
                   const SnackBar(content: Text("News item deleted")),
                 );

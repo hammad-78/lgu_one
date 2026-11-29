@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:lgu_one/utils/storage_cleanup.dart';
 import '../utils/web_layout.dart';
 import 'add_edit_society_screen.dart';
 
@@ -30,7 +31,11 @@ class AdminSocietiesScreen extends StatelessWidget {
     if (confirmed != true) return;
 
     try {
-      await FirebaseFirestore.instance.collection('societies').doc(id).delete();
+      final ref = FirebaseFirestore.instance.collection('societies').doc(id);
+      final image = (await ref.get()).data()?['imageUrl'];
+      await ref.delete();
+      // Only removes images stored in this project; external links stay.
+      await deleteStorageFile(image as String?);
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

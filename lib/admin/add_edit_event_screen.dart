@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:lgu_one/utils/storage_cleanup.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../utils/app_cached_image.dart';
@@ -273,6 +274,12 @@ class _AddEditEventScreenState extends State<AddEditEventScreen> {
 
       if (_isEditing) {
         await eventsRef.doc(widget.eventId).update(dataMap);
+        // The image the event had when this screen opened, if it was
+        // replaced or removed.
+        await deleteReplacedStorageFile(
+          widget.eventData?['imageUrl'] as String?,
+          imageUrl,
+        );
       } else {
         dataMap['createdBy'] = user?.uid ?? 'unknown';
         dataMap['createdAt'] = FieldValue.serverTimestamp();

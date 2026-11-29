@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:lgu_one/utils/storage_cleanup.dart';
 import 'package:intl/intl.dart';
 import 'package:lgu_one/admin/add_edit_event_screen.dart';
 import '../utils/app_cached_image.dart';
@@ -670,7 +671,10 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
 
   Future<void> _deleteEvent(String docId) async {
     try {
+      final doc = await _eventsRef.doc(docId).get();
+      final image = (doc.data() as Map<String, dynamic>?)?['imageUrl'];
       await _eventsRef.doc(docId).delete();
+      await deleteStorageFile(image as String?);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text("Event deleted successfully")),
