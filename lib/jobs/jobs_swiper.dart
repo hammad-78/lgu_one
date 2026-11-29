@@ -154,7 +154,10 @@ class _JobsSwiperState extends State<JobsSwiper> {
               childAspectRatio: 0.78,
             ),
             itemCount: jobsList.length,
-            itemBuilder: (context, index) => JobCard(job: jobsList[index]),
+            itemBuilder: (context, index) => JobCard(
+              key: ValueKey(jobsList[index].id),
+              job: jobsList[index],
+            ),
           );
         }
 
@@ -175,7 +178,10 @@ class _JobsSwiperState extends State<JobsSwiper> {
                 return true;
               },
               cardBuilder: (context, index, h, v) {
-                return JobCard(job: jobsList[index]);
+                return JobCard(
+                  key: ValueKey(jobsList[index].id),
+                  job: jobsList[index],
+                );
               },
             ),
           ),
