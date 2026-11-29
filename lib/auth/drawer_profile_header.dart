@@ -5,8 +5,9 @@ import 'package:lgu_one/auth/account_screen.dart';
 import 'package:lgu_one/auth/profile_photo.dart';
 import 'package:lgu_one/auth/student_auth_service.dart';
 
-/// Top of the navigation drawer: the signed-in student's photo, name, email
-/// and degree/semester, or a sign-in prompt. Tapping it opens Account.
+/// Top of the navigation drawer: the signed-in student's photo with their
+/// name and degree/semester beside it, or a sign-in prompt. Tapping it opens
+/// Account.
 class DrawerProfileHeader extends StatelessWidget {
   /// True inside a [Drawer], which must close before Account opens. False in
   /// the always-visible web sidebar, where popping would leave the home screen.
@@ -96,50 +97,39 @@ class _SignedIn extends StatelessWidget {
       if (sem is int) 'Semester $sem',
     ].join(', ');
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Row(
       children: [
         _Avatar(url: profilePhotoUrl(data, user.photoURL)),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontSize: 19,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    user.email ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, color: muted),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    study.isEmpty ? 'Add your degree and semester' : study,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: study.isEmpty ? muted : primary,
-                    ),
-                  ),
-                ],
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  height: 1.2,
+                ),
               ),
-            ),
-            Icon(Icons.chevron_right, color: muted),
-          ],
+              const SizedBox(height: 4),
+              Text(
+                study.isEmpty ? 'Add your degree and semester' : study,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: study.isEmpty ? muted : primary,
+                ),
+              ),
+            ],
+          ),
         ),
+        Icon(Icons.chevron_right, color: muted),
       ],
     );
   }
@@ -154,35 +144,30 @@ class _SignedOut extends StatelessWidget {
     final primary = theme.colorScheme.primary;
     final muted = theme.colorScheme.onSurface.withValues(alpha: 0.6);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Row(
       children: [
         const _Avatar(url: null),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Sign in',
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontSize: 19,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    'Use your LGU Google account to set up your profile',
-                    style: TextStyle(fontSize: 13, color: muted, height: 1.35),
-                  ),
-                ],
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Sign in',
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-            ),
-            Icon(Icons.chevron_right, color: primary),
-          ],
+              const SizedBox(height: 3),
+              Text(
+                'Setup your account to access student-only features',
+                style: TextStyle(fontSize: 13, color: muted, height: 1.35),
+              ),
+            ],
+          ),
         ),
+        Icon(Icons.chevron_right, color: primary),
       ],
     );
   }
