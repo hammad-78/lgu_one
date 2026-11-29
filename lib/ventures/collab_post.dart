@@ -19,6 +19,10 @@ class CollabPost {
   final String ownerName;
   final DateTime? createdAt;
 
+  /// Taken off the board by an admin, whatever its status. Only an admin
+  /// can turn it back on.
+  final bool deactivatedByAdmin;
+
   const CollabPost({
     required this.id,
     required this.info,
@@ -33,6 +37,7 @@ class CollabPost {
     required this.ownerUid,
     required this.ownerName,
     required this.createdAt,
+    this.deactivatedByAdmin = false,
   });
 
   factory CollabPost.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -64,19 +69,25 @@ class CollabPost {
       ownerUid: optional(info['ownerUid']),
       ownerName: (info['ownerName'] ?? '').toString(),
       createdAt: created is Timestamp ? created.toDate() : null,
+      deactivatedByAdmin: info['adminDeactivated'] == true,
     );
   }
 
-  /// Approved and on the board.
+  /// Approved. Still hidden from other students if [deactivatedByAdmin].
   bool get isOpen => status == 'open' || status == 'approved';
+
+  /// On the board, where other students can see it.
+  bool get isLive => isOpen && !deactivatedByAdmin;
 
   bool get isPending => status == 'pending';
 
   bool get isRejected => status == 'rejected';
 
   /// How the owner sees where their post stands.
-  String get statusLabel => isOpen
-      ? 'On the board'
+  String get statusLabel => deactivatedByAdmin
+      ? 'Deactivated by admin'
+      : isOpen
+      ? 'Live for students'
       : isPending
       ? 'Waiting for approval'
       : isRejected
@@ -102,13 +113,13 @@ class CollabBoard {
   static CollectionReference<Map<String, dynamic>> get _posts =>
       FirebaseFirestore.instance.collection('collaborations');
 
-  /// Approved posts, newest first.
+  /// Live posts, newest first.
   static Stream<List<CollabPost>> openPosts() => _posts
       .orderBy('info.createdAt', descending: true)
       .snapshots()
       .map(
         (snap) =>
-            snap.docs.map(CollabPost.fromDoc).where((p) => p.isOpen).toList(),
+            snap.docs.map(CollabPost.fromDoc).where((p) => p.isLive).toList(),
       );
 
   /// One post, live. Null once it is deleted.

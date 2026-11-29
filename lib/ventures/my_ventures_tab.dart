@@ -267,6 +267,16 @@ class _StudentIdeaCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(idea.title, style: EsType.heading(t).copyWith(color: strong)),
+          const SizedBox(height: 2),
+          Text(
+            idea.deactivated
+                ? 'Deactivated by the society. It is no longer in their live list.'
+                : 'Live with the E-Society',
+            style: EsType.small(t).copyWith(
+              fontWeight: FontWeight.w600,
+              color: idea.deactivated ? t.clay : t.moss,
+            ),
+          ),
           const SizedBox(height: 4),
           Text(
             meetingLine,

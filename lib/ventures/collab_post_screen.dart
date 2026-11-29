@@ -128,11 +128,18 @@ class _CollabPostScreenState extends State<CollabPostScreen> {
                   const SizedBox(height: 4),
                   Text(posted, style: EsType.small(t)),
                 ],
-                if (mine && !post.isOpen) ...[
+                if (mine) ...[
                   const SizedBox(height: 16),
                   EsPanel(
                     child: Text(
-                      post.isPending
+                      post.deactivatedByAdmin
+                          ? 'Deactivated by an admin. It is hidden from the '
+                                'student board, so other students cannot see '
+                                'it. Your E-Society meeting is not affected.'
+                          : post.isLive
+                          ? 'Live for students. Other students can see it on '
+                                'the board.'
+                          : post.isPending
                           ? 'Waiting for approval. Other students see it '
                                 'once an admin approves it.'
                           : post.isRejected
@@ -143,7 +150,11 @@ class _CollabPostScreenState extends State<CollabPostScreen> {
                           : 'Not on the board (${post.statusLabel}).',
                       style: EsType.body(t).copyWith(
                         fontSize: 14,
-                        color: post.isRejected ? t.clay : t.ink,
+                        color: post.isRejected || post.deactivatedByAdmin
+                            ? t.clay
+                            : post.isLive
+                            ? t.moss
+                            : t.ink,
                       ),
                     ),
                   ),
@@ -189,6 +200,7 @@ class _CollabPostScreenState extends State<CollabPostScreen> {
                     ],
                   ),
                 if (mine &&
+                    !post.deactivatedByAdmin &&
                     (post.isOpen || post.isPending || post.status == 'closed'))
                   Padding(
                     padding: const EdgeInsets.only(top: 8),

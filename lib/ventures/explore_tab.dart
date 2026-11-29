@@ -248,9 +248,9 @@ class CollabPostTile extends StatelessWidget {
           text: '${post.statusLabel}   ',
           style: TextStyle(
             fontWeight: FontWeight.w600,
-            color: post.isOpen
+            color: post.isLive
                 ? t.moss
-                : post.isRejected
+                : post.isRejected || post.deactivatedByAdmin
                 ? t.clay
                 : t.muted,
           ),

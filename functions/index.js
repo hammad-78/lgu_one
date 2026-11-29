@@ -257,8 +257,23 @@ exports.onCollaborationUpdated = onDocumentUpdated(
         const beforeStatus = beforeData && beforeData.info ? (beforeData.info.status || '').toLowerCase() : '';
         const afterStatus = (afterData.info.status || '').toLowerCase();
 
-        // If status changed to open (approved)
-        if (beforeStatus !== 'open' && afterStatus === 'open') {
+        // An admin took the post off the board, or put it back: tell the owner.
+        const wasOff = !!(beforeData && beforeData.info && beforeData.info.adminDeactivated === true);
+        const isOff = afterData.info.adminDeactivated === true;
+        if (wasOff !== isOff && afterData.info.ownerUid) {
+            const title = `"${afterData.info.title || 'Your post'}"`;
+            await sendToUsers(
+                [afterData.info.ownerUid],
+                isOff ? 'Your post was deactivated' : 'Your post is live again',
+                isOff
+                    ? `An admin took ${title} off the student board. Other students can no longer see it.`
+                    : `${title} is back on the student board.`,
+                'esociety_idea',
+            );
+        }
+
+        // If status changed to open (approved). Not while deactivated.
+        if (beforeStatus !== 'open' && afterStatus === 'open' && !isOff) {
             await sendCollaborationBroadcast(event.params.collabId, afterData.info);
         }
         return null;
@@ -379,6 +394,19 @@ exports.onEsocietyIdeaUpdated = onDocumentUpdated(
                 approved
                     ? `${when} for ${title}. See you there.`
                     : `${when} for ${title}`,
+                'esociety_idea',
+            );
+        }
+
+        if ((before.deactivated === true) !== (after.deactivated === true)) {
+            await sendToUsers(
+                [after.studentUid],
+                after.deactivated === true
+                    ? 'E-Society deactivated your idea'
+                    : 'E-Society reactivated your idea',
+                after.deactivated === true
+                    ? `${title} is no longer in the society's live list.`
+                    : `${title} is back in the society's live list.`,
                 'esociety_idea',
             );
         }

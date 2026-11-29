@@ -63,12 +63,69 @@ class _AdminCollaborationState extends State<AdminCollaboration> {
     }
   }
 
+  Future<void> _setDeactivated(String docId, bool deactivated) async {
+    try {
+      await _collabRef.doc(docId).update({
+        'info.adminDeactivated': deactivated,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              deactivated
+                  ? 'Deactivated. Hidden from the student board.'
+                  : 'Reactivated. Back on the student board if approved.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text("Update failed: $e")));
+      }
+    }
+  }
+
+  void _confirmDeactivate(String docId) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Deactivate this post?'),
+        content: const Text(
+          'It is hidden from the student board. The owner keeps it and sees '
+          'that an admin deactivated it. Any E-Society meeting stays as it '
+          'is. You can reactivate it later.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.blueGrey,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              _setDeactivated(docId, true);
+            },
+            child: const Text('Deactivate'),
+          ),
+        ],
+      ),
+    );
+  }
+
   String _statusFilter = 'Pending';
   final List<String> _statusOptions = [
     'Pending',
     'Open',
     'Closed',
     'Rejected',
+    'Deactivated',
     'All',
   ];
 
@@ -133,6 +190,9 @@ class _AdminCollaborationState extends State<AdminCollaboration> {
                           final info = data['info'] is Map<String, dynamic>
                               ? data['info'] as Map<String, dynamic>
                               : data;
+                          final off = info['adminDeactivated'] == true;
+                          if (_statusFilter == 'Deactivated') return off;
+                          if (off) return false;
                           final status = (info['status'] ?? '')
                               .toString()
                               .toLowerCase();
@@ -197,6 +257,7 @@ class _AdminCollaborationState extends State<AdminCollaboration> {
     final String whatsappNumber = info['whatsappNumber'] ?? '';
     final String reportedDate = _reportedDate(info['createdAt']);
     final String ownerName = (info['ownerName'] ?? '').toString();
+    final bool deactivated = info['adminDeactivated'] == true;
 
     Color statusColor;
     switch (status.toLowerCase()) {
@@ -272,6 +333,27 @@ class _AdminCollaborationState extends State<AdminCollaboration> {
                     ),
                   ),
                 ),
+                if (deactivated) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.blueGrey,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Text(
+                      'DEACTIVATED',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
             if (ownerName.isNotEmpty) ...[
@@ -342,7 +424,9 @@ class _AdminCollaborationState extends State<AdminCollaboration> {
               ),
             ],
             const SizedBox(height: 10),
-            Row(
+            Wrap(
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 TextButton.icon(
                   onPressed: () => _showEditDialog(docId, info),
@@ -355,7 +439,23 @@ class _AdminCollaborationState extends State<AdminCollaboration> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                if (status.toLowerCase() == 'pending') ...[
+                if (deactivated) ...[
+                  ElevatedButton.icon(
+                    onPressed: () => _setDeactivated(docId, false),
+                    icon: const Icon(Icons.visibility, size: 18),
+                    label: const Text("Reactivate"),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.blue,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (!deactivated && status.toLowerCase() == 'pending') ...[
                   ElevatedButton.icon(
                     onPressed: () => _approveCollaboration(docId),
                     icon: const Icon(Icons.check, size: 18),
@@ -385,7 +485,7 @@ class _AdminCollaborationState extends State<AdminCollaboration> {
                   ),
                   const SizedBox(width: 8),
                 ],
-                if (status.toLowerCase() == 'rejected') ...[
+                if (!deactivated && status.toLowerCase() == 'rejected') ...[
                   ElevatedButton.icon(
                     onPressed: () => _approveCollaboration(docId),
                     icon: const Icon(Icons.restore, size: 18),
@@ -397,6 +497,19 @@ class _AdminCollaborationState extends State<AdminCollaboration> {
                         horizontal: 10,
                         vertical: 6,
                       ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (!deactivated) ...[
+                  TextButton.icon(
+                    onPressed: () => _confirmDeactivate(docId),
+                    icon: const Icon(Icons.visibility_off, size: 18),
+                    label: const Text("Deactivate"),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.blueGrey,
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(50, 30),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -624,7 +737,9 @@ class _AdminCollaborationState extends State<AdminCollaboration> {
         return AlertDialog(
           title: const Text("Delete Collaboration"),
           content: const Text(
-            "Are you sure you want to delete this collaboration? This cannot be undone.",
+            "Are you sure you want to delete this collaboration? This cannot "
+            "be undone. Any E-Society meeting for the idea stays as it is. "
+            "To only hide it from students, use Deactivate instead.",
           ),
           actions: [
             TextButton(
