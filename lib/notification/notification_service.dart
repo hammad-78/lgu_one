@@ -9,7 +9,6 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:lgu_one/auth/lgu_email_gate.dart';
 import 'package:lgu_one/ventures/ventures_screen.dart';
-import 'package:lgu_one/esociety/esociety_portal_signin.dart';
 import 'package:lgu_one/Lost_Found/listing_screen.dart';
 
 @pragma('vm:entry-point')
@@ -17,7 +16,6 @@ void notificationTapBackground(NotificationResponse notificationResponse) {}
 
 class NotificationService {
   static const _esocietyIdeaType = 'esociety_idea';
-  static const _esocietyPortalType = 'esociety_portal';
   static const _androidChannelId = 'high_importance_channel';
   static const _androidChannelName = 'High Importance Notifications';
   static const _androidChannelDescription =
@@ -213,7 +211,6 @@ class NotificationService {
         const VenturesScreen(initialTab: VenturesTab.mine),
         true,
       ),
-      _esocietyPortalType => (const EsocietyPortalEntry(), false),
       'collaboration' => (const VenturesScreen(), true),
       'lost_found' => (const ListingsScreen(), true),
       // Approval or rejection of the student's own post.
@@ -226,10 +223,8 @@ class NotificationService {
     Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
   }
 
-  Future<void> handleMessageByPayload(
-    BuildContext context,
-    String? payload,
-  ) => _openForType(context, payload);
+  Future<void> handleMessageByPayload(BuildContext context, String? payload) =>
+      _openForType(context, payload);
 
   Future<void> handleMessage(BuildContext context, RemoteMessage message) =>
       _openForType(context, message.data['type']);

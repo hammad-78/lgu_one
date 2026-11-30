@@ -3,7 +3,6 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
-import 'package:lgu_one/admin/share_import/share_intake.dart';
 import 'package:lgu_one/auth/splash_screen.dart';
 import 'theme.dart';
 import 'firebase_options.dart';
@@ -18,9 +17,6 @@ void main() async {
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
-
-  // Admins can share WhatsApp posts into the app to publish them.
-  ShareIntake.start();
 
   runApp(const MyApp());
 }
@@ -61,7 +57,6 @@ class _MyAppState extends State<MyApp> {
         animation: _themeController,
         builder: (context, child) {
           return MaterialApp(
-            navigatorKey: appNavigatorKey,
             debugShowCheckedModeBanner: false,
             title: 'LGU Connect',
             theme: AppTheme.lightTheme,

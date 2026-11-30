@@ -3,10 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:lgu_one/about.dart';
 import 'package:lgu_one/auth/drawer_profile_header.dart';
 import 'package:lgu_one/auth/lgu_email_gate.dart';
-import 'package:lgu_one/admin/admin_signin.dart';
 import 'package:lgu_one/events/upcoming_events_screen.dart';
 import 'package:lgu_one/dashboard_grid.dart';
-import 'package:lgu_one/esociety/esociety_portal_signin.dart';
 import 'package:lgu_one/ventures/ventures_screen.dart';
 import 'package:lgu_one/jobs/jobs_swiper.dart';
 import 'package:lgu_one/news_section/news_carousel.dart';
@@ -626,36 +624,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 8,
-                      ),
-                      child: Divider(color: highlight.withValues(alpha: 0.2)),
-                    ),
-                    item(
-                      leading: _drawerIcon("assets/images/group_icon.png"),
-                      label: "Admin Signin",
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const AdminSignin(),
-                        ),
-                      ),
-                    ),
-                    item(
-                      leading: const SizedBox.square(
-                        dimension: 30,
-                        child: Icon(Icons.rocket_launch_outlined),
-                      ),
-                      label: "Venture Hub",
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const EsocietyPortalEntry(),
-                        ),
-                      ),
-                    ),
                     const SizedBox(height: 8),
                   ],
                 ),
@@ -887,7 +855,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildDrawer() {
     final theme = Theme.of(context);
-    final highlight = theme.colorScheme.primary;
 
     return Drawer(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -938,32 +905,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (context) => const SettingsScreen()),
-              );
-            },
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Divider(color: highlight.withValues(alpha: 0.2)),
-          ),
-          ListTile(
-            leading: _drawerIcon("assets/images/group_icon.png"),
-            title: const Text("Admin Signin"),
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const AdminSignin()),
-              );
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.rocket_launch_outlined),
-            title: const Text("Venture Hub"),
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const EsocietyPortalEntry(),
-                ),
               );
             },
           ),
