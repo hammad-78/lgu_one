@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lgu_one/theme.dart';
 import 'package:lgu_one/utils/web_layout.dart';
 
@@ -105,6 +106,27 @@ class _PortalShellState extends State<PortalShell> {
     }
   }
 
+  /// The phone's back button / gesture, from the most local step outward:
+  /// close the drawer, go back inside the open section, return to the first
+  /// section (Overview), and only then leave the app.
+  void _handleBack() {
+    final scaffold = _scaffoldKey.currentState;
+    if (scaffold?.isDrawerOpen ?? false) {
+      scaffold!.closeDrawer();
+      return;
+    }
+    final section = _navigators[_index].currentState;
+    if (section != null && section.canPop()) {
+      section.pop();
+      return;
+    }
+    if (_index != 0) {
+      setState(() => _index = 0);
+      return;
+    }
+    SystemNavigator.pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final wide = isWideWeb(context);
@@ -134,27 +156,34 @@ class _PortalShellState extends State<PortalShell> {
       onSignOut: widget.onSignOut,
     );
 
-    return PortalScope(
-      openMenu: wide ? null : () => _scaffoldKey.currentState?.openDrawer(),
-      select: _select,
-      child: Scaffold(
-        key: _scaffoldKey,
-        drawer: wide ? null : Drawer(child: sidebar),
-        body: wide
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(width: 256, child: Material(child: sidebar)),
-                  VerticalDivider(
-                    width: 1,
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.onSurface.withValues(alpha: 0.1),
-                  ),
-                  Expanded(child: content),
-                ],
-              )
-            : content,
+    return PopScope(
+      // Back is handled here, so it never skips past the open section.
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleBack();
+      },
+      child: PortalScope(
+        openMenu: wide ? null : () => _scaffoldKey.currentState?.openDrawer(),
+        select: _select,
+        child: Scaffold(
+          key: _scaffoldKey,
+          drawer: wide ? null : Drawer(child: sidebar),
+          body: wide
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(width: 256, child: Material(child: sidebar)),
+                    VerticalDivider(
+                      width: 1,
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.onSurface.withValues(alpha: 0.1),
+                    ),
+                    Expanded(child: content),
+                  ],
+                )
+              : content,
+        ),
       ),
     );
   }
