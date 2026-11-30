@@ -1,7 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:lgu_one/esociety/esociety_portal_signin.dart';
 import 'package:lgu_one/admin/admin_collaboration.dart';
 import 'package:lgu_one/admin/admin_events_screen.dart';
 import 'package:lgu_one/admin/admin_jobs_screen.dart';
@@ -10,27 +8,131 @@ import 'package:lgu_one/admin/admin_news_screen.dart';
 import 'package:lgu_one/admin/admin_notification_screen.dart';
 import 'package:lgu_one/admin/admin_societies_screen.dart';
 import 'package:lgu_one/admin/admin_users_screen.dart';
-import 'package:lgu_one/home_screen.dart';
+import 'package:lgu_one/esociety/esociety_portal_screen.dart';
+import 'package:lgu_one/portal/portal_role.dart';
+import 'package:lgu_one/portal/portal_shell.dart';
 import 'package:lgu_one/utils/web_layout.dart';
 
-class AdminHome extends StatefulWidget {
-  const AdminHome({super.key});
+/// Items waiting for an admin, as a live count.
+Stream<int> _count(Query<Map<String, dynamic>> query) =>
+    query.snapshots().map((snap) => snap.docs.length);
 
-  @override
-  State<AdminHome> createState() => _AdminHomeState();
+Stream<int> _pendingLostFound() => _count(
+  FirebaseFirestore.instance
+      .collection('lost_found_items')
+      .where('status', isEqualTo: 'pending'),
+);
+
+Stream<int> _pendingCollaborations() => _count(
+  FirebaseFirestore.instance
+      .collection('collaborations')
+      .where('info.status', isEqualTo: 'pending'),
+);
+
+Stream<int> _ventureTimeRequests() => _count(
+  FirebaseFirestore.instance
+      .collection('esociety_ideas')
+      .where('requestedAt', isNull: false),
+);
+
+/// Destination indexes in [AdminHome], used by the overview tiles.
+abstract final class _Section {
+  static const lostFound = 1;
+  static const collaborations = 2;
+  static const ventureHub = 3;
+  static const events = 4;
+  static const jobs = 5;
+  static const news = 6;
+  static const societies = 7;
+  static const users = 8;
+  static const notify = 9;
 }
 
-class _AdminHomeState extends State<AdminHome> {
-  String? _name;
-  String? _role;
-  bool _isLoading = true;
-  final ScrollController _scrollController = ScrollController();
+/// The admin portal: every management screen in one sidebar (a drawer on
+/// phone widths), opening on an overview.
+class AdminHome extends StatelessWidget {
+  final AdminRole admin;
+  final Future<void> Function() onSignOut;
+
+  const AdminHome({super.key, required this.admin, required this.onSignOut});
 
   @override
-  void initState() {
-    super.initState();
-    _fetchAdminData();
+  Widget build(BuildContext context) {
+    return PortalShell(
+      title: 'Admin console',
+      userName: admin.name,
+      userEmail: admin.email,
+      onSignOut: onSignOut,
+      destinations: [
+        PortalDestination(
+          icon: Icons.dashboard_outlined,
+          label: 'Overview',
+          builder: (_) => _AdminOverview(admin: admin),
+        ),
+        PortalDestination(
+          icon: Icons.search,
+          label: 'Lost & Found',
+          badge: _pendingLostFound,
+          builder: (_) => const AdminLostFound(),
+        ),
+        PortalDestination(
+          icon: Icons.groups_outlined,
+          label: 'Collaborations',
+          badge: _pendingCollaborations,
+          builder: (_) => const AdminCollaboration(),
+        ),
+        PortalDestination(
+          icon: Icons.rocket_launch_outlined,
+          label: 'Venture Hub',
+          badge: _ventureTimeRequests,
+          builder: (_) =>
+              EsocietyPortalScreen(member: admin.asVentureHubMember),
+        ),
+        PortalDestination(
+          icon: Icons.event_note,
+          label: 'Events',
+          builder: (_) => const AdminEventsScreen(),
+        ),
+        PortalDestination(
+          icon: Icons.work_outline,
+          label: 'Jobs',
+          builder: (_) => const AdminJobsScreen(),
+        ),
+        PortalDestination(
+          icon: Icons.newspaper,
+          label: 'News Feed',
+          builder: (_) => const AdminNewsScreen(),
+        ),
+        PortalDestination(
+          icon: Icons.diversity_3_outlined,
+          label: 'Societies',
+          builder: (_) => const AdminSocietiesScreen(),
+        ),
+        PortalDestination(
+          icon: Icons.people_outline,
+          label: 'Users',
+          builder: (_) => const AdminUsersScreen(),
+        ),
+        PortalDestination(
+          icon: Icons.campaign_outlined,
+          label: 'Send Notification',
+          builder: (_) => const AdminNotificationScreen(),
+        ),
+      ],
+    );
   }
+}
+
+class _AdminOverview extends StatefulWidget {
+  final AdminRole admin;
+  const _AdminOverview({required this.admin});
+
+  @override
+  State<_AdminOverview> createState() => _AdminOverviewState();
+}
+
+class _AdminOverviewState extends State<_AdminOverview> {
+  final ScrollController _scrollController = ScrollController();
 
   @override
   void dispose() {
@@ -38,61 +140,17 @@ class _AdminHomeState extends State<AdminHome> {
     super.dispose();
   }
 
-  /// Leaves the dashboard without logging out: back to the previous screen,
-  /// or to the home screen when the app opened straight onto the dashboard.
-  void _goBack() {
-    final navigator = Navigator.of(context);
-    if (navigator.canPop()) {
-      navigator.pop();
-    } else {
-      navigator.pushReplacement(
-        MaterialPageRoute(builder: (_) => const HomeScreen()),
-      );
-    }
-  }
-
-  Future<void> _fetchAdminData() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      if (mounted) setState(() => _isLoading = false);
-      return;
-    }
-
-    try {
-      final doc = await FirebaseFirestore.instance
-          .collection('admins')
-          .doc(user.uid)
-          .get();
-      if (!mounted) return;
-
-      if (doc.exists) {
-        final data = doc.data();
-        setState(() {
-          _name = data?['name'];
-          _role = data?['role'];
-          _isLoading = false;
-        });
-      } else {
-        setState(() => _isLoading = false);
-      }
-    } catch (e) {
-      debugPrint("Admin Data Fetch Error: $e");
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  Widget _buildActionButton({
-    required BuildContext context,
+  Widget _tile({
     required IconData icon,
     required String label,
-    required VoidCallback onTap,
-    Stream<QuerySnapshot>? pendingStream,
+    required int section,
+    Stream<int> Function()? pending,
   }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
     return InkWell(
-      onTap: onTap,
+      onTap: () => PortalScope.maybeOf(context)?.select(section),
       borderRadius: BorderRadius.circular(14),
       child: Container(
         decoration: BoxDecoration(
@@ -126,44 +184,11 @@ class _AdminHomeState extends State<AdminHome> {
                   ),
                   child: Icon(icon, color: theme.colorScheme.primary, size: 22),
                 ),
-                if (pendingStream != null)
+                if (pending != null)
                   Positioned(
                     right: -12,
                     top: -10,
-                    child: StreamBuilder<QuerySnapshot>(
-                      stream: pendingStream,
-                      builder: (context, snapshot) {
-                        final count = snapshot.data?.docs.length ?? 0;
-                        if (count == 0) return const SizedBox.shrink();
-
-                        return Container(
-                          constraints: const BoxConstraints(minWidth: 20),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.red,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color:
-                                  theme.cardTheme.color ??
-                                  theme.scaffoldBackgroundColor,
-                              width: 2,
-                            ),
-                          ),
-                          child: Text(
-                            '$count',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+                    child: _PendingDot(stream: pending),
                   ),
               ],
             ),
@@ -183,235 +208,172 @@ class _AdminHomeState extends State<AdminHome> {
     );
   }
 
-  void _navigate(Widget screen) {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final name = widget.admin.name.trim();
+    final avatarChar = name.isEmpty ? 'A' : name[0].toUpperCase();
 
-    String avatarChar = "A";
-    if (_name != null && _name!.trim().isNotEmpty) {
-      avatarChar = _name!.trim()[0].toUpperCase();
-    }
-
-    return PopScope(
-      // Opened at launch there is nothing underneath, so back goes home.
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _goBack();
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text(
-            "Admin Dashboard",
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-          leading: BackButton(onPressed: _goBack),
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.logout),
-              onPressed: () async {
-                final navigator = Navigator.of(context);
-                await FirebaseAuth.instance.signOut();
-                if (!mounted) return;
-                navigator.pushReplacement(
-                  MaterialPageRoute(builder: (_) => const HomeScreen()),
-                );
-              },
-            ),
-            const SizedBox(width: 8),
-          ],
+    return Scaffold(
+      appBar: AppBar(
+        leading: portalMenuButton(context),
+        title: const Text(
+          'Admin Dashboard',
+          style: TextStyle(fontWeight: FontWeight.bold),
         ),
-        body: _isLoading
-            ? Center(
-                child: CircularProgressIndicator(
-                  color: theme.colorScheme.primary,
+      ),
+      body: _homeLayout(
+        wide: isWideWeb(context),
+        profile: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: theme.cardTheme.color,
+            borderRadius: BorderRadius.circular(16),
+            border: isDark
+                ? Border.all(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.2),
+                  )
+                : null,
+            boxShadow: [
+              if (!isDark)
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.05),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
                 ),
-              )
-            : _homeLayout(
-                wide: isWideWeb(context),
-                profile: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: theme.cardTheme.color,
-                    borderRadius: BorderRadius.circular(16),
-                    border: isDark
-                        ? Border.all(
-                            color: theme.colorScheme.primary.withValues(
-                              alpha: 0.2,
-                            ),
-                          )
-                        : null,
-                    boxShadow: [
-                      if (!isDark)
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.05),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 30,
-                        backgroundColor: theme.colorScheme.primary,
-                        child: Text(
-                          avatarChar,
-                          style: TextStyle(
-                            color: theme.colorScheme.onPrimary,
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _name ?? "Administrator",
-                              style: theme.textTheme.headlineMedium?.copyWith(
-                                fontSize: 20,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.primary.withValues(
-                                  alpha: 0.1,
-                                ),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                _role ?? "Staff",
-                                style: TextStyle(
-                                  color: theme.colorScheme.primary,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+            ],
+          ),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 30,
+                backgroundColor: theme.colorScheme.primary,
+                child: Text(
+                  avatarChar,
+                  style: TextStyle(
+                    color: theme.colorScheme.onPrimary,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-                console: [
-                  Text(
-                    "Management Console",
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontSize: 18,
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.admin.name,
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        fontSize: 20,
+                      ),
                     ),
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        widget.admin.title,
+                        style: TextStyle(
+                          color: theme.colorScheme.primary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        console: [
+          Text(
+            'Management Console',
+            style: theme.textTheme.headlineMedium?.copyWith(fontSize: 18),
+          ),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isDesktop = constraints.maxWidth >= 700;
+              final grid = GridView.count(
+                crossAxisCount: isDesktop ? 3 : 2,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 16,
+                crossAxisSpacing: 16,
+                childAspectRatio: isDesktop ? 1.35 : 1.2,
+                children: [
+                  _tile(
+                    icon: Icons.search,
+                    label: 'Lost & Found',
+                    section: _Section.lostFound,
+                    pending: _pendingLostFound,
                   ),
-                  const SizedBox(height: 16),
-
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final isDesktop = constraints.maxWidth >= 700;
-                      final grid = GridView.count(
-                        crossAxisCount: isDesktop ? 3 : 2,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        mainAxisSpacing: 16,
-                        crossAxisSpacing: 16,
-                        childAspectRatio: isDesktop ? 1.35 : 1.2,
-                        children: [
-                          _buildActionButton(
-                            context: context,
-                            icon: Icons.search,
-                            label: "Lost & Found",
-                            pendingStream: FirebaseFirestore.instance
-                                .collection('lost_found_items')
-                                .where('status', isEqualTo: 'pending')
-                                .snapshots(),
-                            onTap: () => _navigate(const AdminLostFound()),
-                          ),
-                          _buildActionButton(
-                            context: context,
-                            icon: Icons.groups_outlined,
-                            label: "Collaborations",
-                            pendingStream: FirebaseFirestore.instance
-                                .collection('collaborations')
-                                .where('info.status', isEqualTo: 'pending')
-                                .snapshots(),
-                            onTap: () => _navigate(const AdminCollaboration()),
-                          ),
-                          _buildActionButton(
-                            context: context,
-                            icon: Icons.rocket_launch_outlined,
-                            label: "Venture Hub",
-                            pendingStream: FirebaseFirestore.instance
-                                .collection('esociety_ideas')
-                                .where('requestedAt', isNull: false)
-                                .snapshots(),
-                            onTap: () => _navigate(const EsocietyPortalEntry()),
-                          ),
-                          _buildActionButton(
-                            context: context,
-                            icon: Icons.event_note,
-                            label: "Events",
-                            onTap: () => _navigate(const AdminEventsScreen()),
-                          ),
-                          _buildActionButton(
-                            context: context,
-                            icon: Icons.work_outline,
-                            label: "Jobs",
-                            onTap: () => _navigate(const AdminJobsScreen()),
-                          ),
-                          _buildActionButton(
-                            context: context,
-                            icon: Icons.newspaper,
-                            label: "News Feed",
-                            onTap: () => _navigate(const AdminNewsScreen()),
-                          ),
-                          _buildActionButton(
-                            context: context,
-                            icon: Icons.groups_outlined,
-                            label: "Societies",
-                            onTap: () =>
-                                _navigate(const AdminSocietiesScreen()),
-                          ),
-                          _buildActionButton(
-                            context: context,
-                            icon: Icons.people_outline,
-                            label: "Users",
-                            onTap: () => _navigate(const AdminUsersScreen()),
-                          ),
-                          _buildActionButton(
-                            context: context,
-                            icon: Icons.campaign_outlined,
-                            label: "Send Notification",
-                            onTap: () =>
-                                _navigate(const AdminNotificationScreen()),
-                          ),
-                        ],
-                      );
-
-                      return isDesktop
-                          ? Align(
-                              alignment: Alignment.center,
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 820,
-                                ),
-                                child: grid,
-                              ),
-                            )
-                          : grid;
-                    },
+                  _tile(
+                    icon: Icons.groups_outlined,
+                    label: 'Collaborations',
+                    section: _Section.collaborations,
+                    pending: _pendingCollaborations,
+                  ),
+                  _tile(
+                    icon: Icons.rocket_launch_outlined,
+                    label: 'Venture Hub',
+                    section: _Section.ventureHub,
+                    pending: _ventureTimeRequests,
+                  ),
+                  _tile(
+                    icon: Icons.event_note,
+                    label: 'Events',
+                    section: _Section.events,
+                  ),
+                  _tile(
+                    icon: Icons.work_outline,
+                    label: 'Jobs',
+                    section: _Section.jobs,
+                  ),
+                  _tile(
+                    icon: Icons.newspaper,
+                    label: 'News Feed',
+                    section: _Section.news,
+                  ),
+                  _tile(
+                    icon: Icons.diversity_3_outlined,
+                    label: 'Societies',
+                    section: _Section.societies,
+                  ),
+                  _tile(
+                    icon: Icons.people_outline,
+                    label: 'Users',
+                    section: _Section.users,
+                  ),
+                  _tile(
+                    icon: Icons.campaign_outlined,
+                    label: 'Send Notification',
+                    section: _Section.notify,
                   ),
                 ],
-              ),
+              );
+
+              return isDesktop
+                  ? Align(
+                      alignment: Alignment.center,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 820),
+                        child: grid,
+                      ),
+                    )
+                  : grid;
+            },
+          ),
+        ],
       ),
     );
   }
@@ -456,6 +418,52 @@ class _AdminHomeState extends State<AdminHome> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Red count bubble on an overview tile.
+class _PendingDot extends StatefulWidget {
+  final Stream<int> Function() stream;
+  const _PendingDot({required this.stream});
+
+  @override
+  State<_PendingDot> createState() => _PendingDotState();
+}
+
+class _PendingDotState extends State<_PendingDot> {
+  late final Stream<int> _stream = widget.stream();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return StreamBuilder<int>(
+      stream: _stream,
+      builder: (context, snapshot) {
+        final count = snapshot.data ?? 0;
+        if (count == 0) return const SizedBox.shrink();
+        return Container(
+          constraints: const BoxConstraints(minWidth: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+          decoration: BoxDecoration(
+            color: Colors.red,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: theme.cardTheme.color ?? theme.scaffoldBackgroundColor,
+              width: 2,
+            ),
+          ),
+          child: Text(
+            '$count',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        );
+      },
     );
   }
 }

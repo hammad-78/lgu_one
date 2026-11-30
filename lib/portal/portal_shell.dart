@@ -1,0 +1,336 @@
+import 'package:flutter/material.dart';
+import 'package:lgu_one/theme.dart';
+import 'package:lgu_one/utils/web_layout.dart';
+
+/// One section of a portal: a sidebar entry and the screen it opens.
+class PortalDestination {
+  final IconData icon;
+  final String label;
+  final WidgetBuilder builder;
+
+  /// Optional count shown next to the label (e.g. items waiting for
+  /// review). Called each time the badge is shown, since the drawer is
+  /// rebuilt whenever it opens.
+  final Stream<int> Function()? badge;
+
+  const PortalDestination({
+    required this.icon,
+    required this.label,
+    required this.builder,
+    this.badge,
+  });
+}
+
+/// Lets screens inside a [PortalShell] open the drawer (narrow windows) or
+/// switch section.
+class PortalScope extends InheritedWidget {
+  /// Opens the navigation drawer; null on wide windows, where the sidebar is
+  /// always visible.
+  final VoidCallback? openMenu;
+  final ValueChanged<int> select;
+
+  const PortalScope({
+    super.key,
+    required this.openMenu,
+    required this.select,
+    required super.child,
+  });
+
+  static PortalScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<PortalScope>();
+
+  @override
+  bool updateShouldNotify(PortalScope old) =>
+      (old.openMenu == null) != (openMenu == null);
+}
+
+/// The menu button a section's root screen puts in its AppBar `leading`.
+/// Returns null outside a portal or on wide windows, so the AppBar keeps its
+/// usual behaviour (e.g. a back button on the phone app).
+Widget? portalMenuButton(BuildContext context) {
+  final openMenu = PortalScope.maybeOf(context)?.openMenu;
+  if (openMenu == null) return null;
+  return IconButton(
+    tooltip: 'Menu',
+    icon: const Icon(Icons.menu),
+    onPressed: openMenu,
+  );
+}
+
+/// Responsive portal frame: a fixed sidebar on wide windows and a drawer on
+/// phone widths. Each section keeps its own navigation stack, so screens a
+/// section opens stay inside the content area.
+class PortalShell extends StatefulWidget {
+  final String title;
+  final String userName;
+  final String userEmail;
+  final List<PortalDestination> destinations;
+  final Future<void> Function() onSignOut;
+
+  const PortalShell({
+    super.key,
+    required this.title,
+    required this.userName,
+    required this.userEmail,
+    required this.destinations,
+    required this.onSignOut,
+  });
+
+  @override
+  State<PortalShell> createState() => _PortalShellState();
+}
+
+class _PortalShellState extends State<PortalShell> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+  late final List<GlobalKey<NavigatorState>> _navigators = List.generate(
+    widget.destinations.length,
+    (_) => GlobalKey<NavigatorState>(),
+  );
+
+  /// Sections are built the first time they are opened, then kept.
+  final Set<int> _opened = {0};
+  int _index = 0;
+
+  void _select(int index) {
+    if (index == _index) {
+      // Tapping the open section again goes back to its first screen.
+      _navigators[index].currentState?.popUntil((r) => r.isFirst);
+    }
+    setState(() {
+      _index = index;
+      _opened.add(index);
+    });
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = isWideWeb(context);
+
+    final content = IndexedStack(
+      index: _index,
+      children: [
+        for (var i = 0; i < widget.destinations.length; i++)
+          _opened.contains(i)
+              ? Navigator(
+                  key: _navigators[i],
+                  onGenerateRoute: (_) => MaterialPageRoute(
+                    builder: widget.destinations[i].builder,
+                  ),
+                )
+              : const SizedBox.shrink(),
+      ],
+    );
+
+    final sidebar = _Sidebar(
+      title: widget.title,
+      userName: widget.userName,
+      userEmail: widget.userEmail,
+      destinations: widget.destinations,
+      selected: _index,
+      onSelect: _select,
+      onSignOut: widget.onSignOut,
+    );
+
+    return PortalScope(
+      openMenu: wide ? null : () => _scaffoldKey.currentState?.openDrawer(),
+      select: _select,
+      child: Scaffold(
+        key: _scaffoldKey,
+        drawer: wide ? null : Drawer(child: sidebar),
+        body: wide
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(width: 256, child: Material(child: sidebar)),
+                  VerticalDivider(
+                    width: 1,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.onSurface.withValues(alpha: 0.1),
+                  ),
+                  Expanded(child: content),
+                ],
+              )
+            : content,
+      ),
+    );
+  }
+}
+
+class _Sidebar extends StatelessWidget {
+  final String title;
+  final String userName;
+  final String userEmail;
+  final List<PortalDestination> destinations;
+  final int selected;
+  final ValueChanged<int> onSelect;
+  final Future<void> Function() onSignOut;
+
+  const _Sidebar({
+    required this.title,
+    required this.userName,
+    required this.userEmail,
+    required this.destinations,
+    required this.selected,
+    required this.onSelect,
+    required this.onSignOut,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
+    final themeController = ThemeController.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return SafeArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+            child: Row(
+              children: [
+                Icon(Icons.admin_panel_settings, color: primary, size: 28),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'LGU Connect',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        title,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 16),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                for (var i = 0; i < destinations.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: ListTile(
+                      dense: true,
+                      selected: i == selected,
+                      selectedColor: primary,
+                      selectedTileColor: primary.withValues(alpha: 0.1),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      leading: Icon(destinations[i].icon, size: 22),
+                      title: Text(
+                        destinations[i].label,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      trailing: destinations[i].badge == null
+                          ? null
+                          : _Badge(stream: destinations[i].badge!),
+                      onTap: () => onSelect(i),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: CircleAvatar(
+              radius: 16,
+              backgroundColor: primary,
+              child: Text(
+                userName.isEmpty ? '?' : userName.trim()[0].toUpperCase(),
+                style: TextStyle(
+                  color: theme.colorScheme.onPrimary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            title: Text(
+              userName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              userEmail,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: IconButton(
+              tooltip: isDark ? 'Light mode' : 'Dark mode',
+              icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode),
+              onPressed: () => themeController.setThemeMode(
+                isDark ? ThemeMode.light : ThemeMode.dark,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            child: OutlinedButton.icon(
+              onPressed: onSignOut,
+              icon: const Icon(Icons.logout),
+              label: const Text('Sign out'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Badge extends StatefulWidget {
+  final Stream<int> Function() stream;
+  const _Badge({required this.stream});
+
+  @override
+  State<_Badge> createState() => _BadgeState();
+}
+
+class _BadgeState extends State<_Badge> {
+  late final Stream<int> _stream = widget.stream();
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<int>(
+      stream: _stream,
+      builder: (context, snapshot) {
+        final count = snapshot.data ?? 0;
+        if (count == 0) return const SizedBox.shrink();
+        return Container(
+          constraints: const BoxConstraints(minWidth: 22),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: Colors.red,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            '$count',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

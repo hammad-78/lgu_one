@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lgu_one/portal/portal_shell.dart';
 import 'package:intl/intl.dart';
 
 import '../utils/app_cached_image.dart';
@@ -26,7 +27,10 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Admin: Users')),
+      appBar: AppBar(
+        leading: portalMenuButton(context),
+        title: const Text('Admin: Users'),
+      ),
       body: adminCentered(
         context,
         StreamBuilder<List<AdminStudent>>(

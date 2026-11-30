@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:lgu_one/portal/portal_shell.dart';
 import 'package:intl/intl.dart';
 import '../utils/web_layout.dart';
 
@@ -134,7 +135,10 @@ class _AdminCollaborationState extends State<AdminCollaboration> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text("Collaboration Listings")),
+      appBar: AppBar(
+        leading: portalMenuButton(context),
+        title: const Text("Collaboration Listings"),
+      ),
       body: adminCentered(
         context,
         Column(

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:lgu_one/portal/portal_shell.dart';
 import 'package:lgu_one/utils/storage_cleanup.dart';
 import 'package:intl/intl.dart';
 import 'package:lgu_one/admin/add_edit_event_screen.dart';
@@ -57,7 +58,10 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text("Manage Events")),
+      appBar: AppBar(
+        leading: portalMenuButton(context),
+        title: const Text("Manage Events"),
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
           final message = await Navigator.push<String>(

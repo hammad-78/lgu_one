@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:lgu_one/portal/portal_shell.dart';
 import 'package:flutter_card_swiper/flutter_card_swiper.dart';
 import 'package:lgu_one/esociety/esociety_models.dart';
 import 'package:lgu_one/esociety/esociety_service.dart';
@@ -59,6 +60,7 @@ class _EsocietyPortalScreenState extends State<EsocietyPortalScreen> {
 
           return Scaffold(
             appBar: AppBar(
+              leading: portalMenuButton(context),
               title: const Text('Venture Hub'),
               actions: [
                 // Admins arrive from the admin console; signing out here

@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:lgu_one/portal/portal_shell.dart';
 
 class AdminNotificationScreen extends StatefulWidget {
   const AdminNotificationScreen({super.key});
@@ -64,7 +65,10 @@ class _AdminNotificationScreenState extends State<AdminNotificationScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text("Send Announcement")),
+      appBar: AppBar(
+        leading: portalMenuButton(context),
+        title: const Text("Send Announcement"),
+      ),
       body: _isSending
           ? Center(
               child: CircularProgressIndicator(

@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:lgu_one/portal/portal_shell.dart';
 import 'package:lgu_one/utils/storage_cleanup.dart';
 import '../utils/web_layout.dart';
 import 'add_edit_society_screen.dart';
@@ -53,7 +54,10 @@ class AdminSocietiesScreen extends StatelessWidget {
         .snapshots();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Manage Societies')),
+      appBar: AppBar(
+        leading: portalMenuButton(context),
+        title: const Text('Manage Societies'),
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => Navigator.push(
           context,

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:lgu_one/portal/portal_shell.dart';
 import 'package:lgu_one/utils/storage_cleanup.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -687,7 +688,10 @@ class _AdminNewsScreenState extends State<AdminNewsScreen> {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text("News Management")),
+      appBar: AppBar(
+        leading: portalMenuButton(context),
+        title: const Text("News Management"),
+      ),
       body: AdminSplitPage(form: formCard, list: listSection),
     );
   }

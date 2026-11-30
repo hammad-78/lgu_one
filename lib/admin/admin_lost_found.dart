@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:lgu_one/portal/portal_shell.dart';
 import 'package:lgu_one/utils/storage_cleanup.dart';
 import 'package:intl/intl.dart';
 import '../Lost_Found/lost_found_item.dart';
@@ -59,7 +60,10 @@ class _AdminLostFoundState extends State<AdminLostFound> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text("Admin: Lost & Found")),
+      appBar: AppBar(
+        leading: portalMenuButton(context),
+        title: const Text("Admin: Lost & Found"),
+      ),
       body: adminCentered(
         context,
         Column(
