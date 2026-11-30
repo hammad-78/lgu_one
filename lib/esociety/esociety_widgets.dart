@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lgu_one/auth/profile_photo.dart';
 
-/// Colors for the Ventures and E-Society screens. One accent (the app's
+/// Colors for the Ventures and Venture Hub screens. One accent (the app's
 /// green), text in ink and grey, red only for destructive things.
 class EsTokens {
   final Color ink;

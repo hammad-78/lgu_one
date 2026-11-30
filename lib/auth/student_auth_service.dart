@@ -94,7 +94,7 @@ class StudentAuthService {
 
       await _saveProfile(user, isNew: credential.additionalUserInfo?.isNewUser);
 
-      // So E-Society replies reach this phone.
+      // So Venture Hub replies reach this phone.
       unawaited(NotificationService.linkTokenToUser(user.uid));
       return user;
     } on GoogleSignInException catch (e) {

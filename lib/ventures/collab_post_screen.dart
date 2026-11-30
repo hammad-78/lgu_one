@@ -135,7 +135,7 @@ class _CollabPostScreenState extends State<CollabPostScreen> {
                       post.deactivatedByAdmin
                           ? 'Deactivated by an admin. It is hidden from the '
                                 'student board, so other students cannot see '
-                                'it. Your E-Society meeting is not affected.'
+                                'it. Your Venture Hub meeting is not affected.'
                           : post.isLive
                           ? 'Live for students. Other students can see it on '
                                 'the board.'

@@ -25,7 +25,7 @@ class EsocietyService {
       if (d['active'] == false) return null;
       return EsocietyMember(
         uid: user.uid,
-        name: (d['name'] ?? user.displayName ?? 'E-Society').toString(),
+        name: (d['name'] ?? user.displayName ?? 'Venture Hub').toString(),
         role: (d['role'] ?? 'Member').toString(),
         email: user.email ?? '',
       );

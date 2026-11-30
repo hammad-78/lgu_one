@@ -330,7 +330,7 @@ class _StudentProfileViewState extends State<StudentProfileView> {
           'linked to it:\n\n'
           '• your profile, photo and WhatsApp number\n'
           '• your Lost & Found posts and reports\n'
-          '• your Ventures posts and E-Society ideas\n\n'
+          '• your Ventures posts and Venture Hub ideas\n\n'
           "This can't be undone. You can sign in again later, but you'll "
           'start with a new, empty account.',
         ),

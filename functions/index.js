@@ -358,7 +358,7 @@ exports.onEsocietyIdeaCreated = onDocumentCreated(
         if (!idea) return null;
         await sendToUsers(
             await societyMemberUids(),
-            'New idea for the E-Society',
+            'New idea for Venture Hub',
             `"${idea.title || 'An idea'}" from ${idea.studentName || 'a student'}`,
             'esociety_portal',
         );
@@ -389,8 +389,8 @@ exports.onEsocietyIdeaUpdated = onDocumentUpdated(
                 approved
                     ? 'Your meeting time was approved'
                     : moved
-                        ? 'E-Society changed your meeting time'
-                        : 'Meeting time from E-Society',
+                        ? 'Venture Hub changed your meeting time'
+                        : 'Meeting time from Venture Hub',
                 approved
                     ? `${when} for ${title}. See you there.`
                     : `${when} for ${title}`,
@@ -402,8 +402,8 @@ exports.onEsocietyIdeaUpdated = onDocumentUpdated(
             await sendToUsers(
                 [after.studentUid],
                 after.deactivated === true
-                    ? 'E-Society deactivated your idea'
-                    : 'E-Society reactivated your idea',
+                    ? 'Venture Hub deactivated your idea'
+                    : 'Venture Hub reactivated your idea',
                 after.deactivated === true
                     ? `${title} is no longer in the society's live list.`
                     : `${title} is back in the society's live list.`,
@@ -567,7 +567,7 @@ exports.onLostFoundReportCreated = onDocumentCreated(
  * account_deletion_requests/{uid} (only the signed-in student can, for
  * their own uid) and signs out; this removes their profile and photo,
  * their Lost & Found posts (with photos and the reports on them), their
- * reports, Ventures posts and E-Society ideas, unlinks their devices from
+ * reports, Ventures posts and Venture Hub ideas, unlinks their devices from
  * personal notifications, and finally deletes the sign-in account.
  * Admin accounts are never deleted this way. On failure the request is
  * kept with the error so it can be retried or finished by hand.
@@ -601,7 +601,7 @@ exports.onAccountDeletionRequested = onDocumentCreated(
             }
             await deleteWhere('lost_found_reports', 'reporterUid', uid);
 
-            // Ventures posts (with any society reviews) and E-Society ideas.
+            // Ventures posts (with any society reviews) and Venture Hub ideas.
             const collabs = await db.collection('collaborations').where('info.ownerUid', '==', uid).get();
             for (const collab of collabs.docs) {
                 await db.recursiveDelete(collab.ref);

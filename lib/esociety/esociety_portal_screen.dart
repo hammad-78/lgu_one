@@ -59,7 +59,7 @@ class _EsocietyPortalScreenState extends State<EsocietyPortalScreen> {
 
           return Scaffold(
             appBar: AppBar(
-              title: const Text('E-Society Portal'),
+              title: const Text('Venture Hub'),
               actions: [
                 // Admins arrive from the admin console; signing out here
                 // would also end their admin session.

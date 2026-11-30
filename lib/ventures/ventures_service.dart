@@ -14,7 +14,7 @@ class VenturesService {
       _db.collection('collaborations');
 
   /// Posts the student's idea to the board (after admin approval) and, when
-  /// [toSociety] is set, sends it to the E-Society portal too.
+  /// [toSociety] is set, sends it to Venture Hub too.
   static Future<void> submit({
     required User student,
     required Map<String, dynamic> profile,

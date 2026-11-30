@@ -648,7 +648,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         dimension: 30,
                         child: Icon(Icons.rocket_launch_outlined),
                       ),
-                      label: "E-Society Portal",
+                      label: "Venture Hub",
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -957,7 +957,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
           ListTile(
             leading: const Icon(Icons.rocket_launch_outlined),
-            title: const Text("E-Society Portal"),
+            title: const Text("Venture Hub"),
             onTap: () {
               Navigator.push(
                 context,

@@ -159,7 +159,7 @@ class _SignedInState extends State<_SignedIn>
                 header,
                 const SizedBox(height: 24),
                 EsSection(
-                  title: 'With the E-Society',
+                  title: 'With Venture Hub',
                   child: active.isEmpty
                       ? muted(
                           'Tick "Send to the Entrepreneurship Society" when '
@@ -271,7 +271,7 @@ class _StudentIdeaCard extends StatelessWidget {
           Text(
             idea.deactivated
                 ? 'Deactivated by the society. It is no longer in their live list.'
-                : 'Live with the E-Society',
+                : 'Live on Venture Hub',
             style: EsType.small(t).copyWith(
               fontWeight: FontWeight.w600,
               color: idea.deactivated ? t.clay : t.moss,

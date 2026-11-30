@@ -104,7 +104,7 @@ class _PortalSignInState extends State<_PortalSignIn> {
         if (mounted) {
           setState(
             () => _error =
-                'This account does not have access to the E-Society portal.',
+                'This account does not have access to Venture Hub.',
           );
         }
       }
@@ -215,7 +215,7 @@ class _PortalSignInState extends State<_PortalSignIn> {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('E-Society Portal')),
+      appBar: AppBar(title: const Text('Venture Hub')),
       body: form,
     );
   }

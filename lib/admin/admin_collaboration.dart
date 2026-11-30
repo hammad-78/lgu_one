@@ -95,7 +95,7 @@ class _AdminCollaborationState extends State<AdminCollaboration> {
         title: const Text('Deactivate this post?'),
         content: const Text(
           'It is hidden from the student board. The owner keeps it and sees '
-          'that an admin deactivated it. Any E-Society meeting stays as it '
+          'that an admin deactivated it. Any Venture Hub meeting stays as it '
           'is. You can reactivate it later.',
         ),
         actions: [
@@ -738,7 +738,7 @@ class _AdminCollaborationState extends State<AdminCollaboration> {
           title: const Text("Delete Collaboration"),
           content: const Text(
             "Are you sure you want to delete this collaboration? This cannot "
-            "be undone. Any E-Society meeting for the idea stays as it is. "
+            "be undone. Any Venture Hub meeting for the idea stays as it is. "
             "To only hide it from students, use Deactivate instead.",
           ),
           actions: [

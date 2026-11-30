@@ -172,7 +172,7 @@ class NotificationService {
   }
 
   /// Points this device's token at [uid] (or at nobody when null), so
-  /// personal notifications such as E-Society meeting times reach the
+  /// personal notifications such as Venture Hub meeting times reach the
   /// signed-in student or society member and stop after they sign out. Never prompts for permission.
   static Future<void> linkTokenToUser(String? uid) async {
     if (kIsWeb || !(Platform.isAndroid || Platform.isIOS)) return;
@@ -194,7 +194,7 @@ class NotificationService {
 
   void isTokenRefreshed() {
     // Keeps this device linked to whoever is signed in, including a session
-    // restored at launch, so personal notifications (E-Society meeting
+    // restored at launch, so personal notifications (Venture Hub meeting
     // times) reach students who signed in before or on another app run.
     FirebaseAuth.instance.authStateChanges().listen((user) {
       if (user != null) linkTokenToUser(user.uid);

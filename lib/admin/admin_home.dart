@@ -349,7 +349,7 @@ class _AdminHomeState extends State<AdminHome> {
                           _buildActionButton(
                             context: context,
                             icon: Icons.rocket_launch_outlined,
-                            label: "E-Society Portal",
+                            label: "Venture Hub",
                             pendingStream: FirebaseFirestore.instance
                                 .collection('esociety_ideas')
                                 .where('requestedAt', isNull: false)

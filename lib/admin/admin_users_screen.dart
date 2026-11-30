@@ -293,7 +293,7 @@ class _AdminUserDetailScreenState extends State<AdminUserDetailScreen> {
           block
               ? '${widget.student.name} will still be able to sign in and '
                     'browse, but not post in Lost & Found or Ventures, send '
-                    'E-Society ideas, or report posts. Their existing posts '
+                    'Venture Hub ideas, or report posts. Their existing posts '
                     'stay up; remove them separately if needed.'
               : '${widget.student.name} will be able to post and report '
                     'again.',
@@ -333,7 +333,7 @@ class _AdminUserDetailScreenState extends State<AdminUserDetailScreen> {
         content: Text(
           'This permanently deletes ${widget.student.name}\'s account, '
           'profile, photo, Lost & Found posts, reports, Ventures posts and '
-          'E-Society ideas. It can\'t be undone.\n\n'
+          'Venture Hub ideas. It can\'t be undone.\n\n'
           'Use this for deletion requests the student sent by email.',
         ),
         actions: [

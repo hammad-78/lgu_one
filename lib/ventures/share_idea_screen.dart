@@ -75,7 +75,7 @@ class _ShareIdeaScreenState extends State<ShareIdeaScreen> {
         Navigator.pop(
           context,
           _toSociety
-              ? 'Sent to the E-Society. It goes on the board once an admin '
+              ? 'Sent to Venture Hub. It goes on the board once an admin '
                     'approves it.'
               : 'Posted. It goes on the board once an admin approves it.',
         );
