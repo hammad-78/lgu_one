@@ -1,0 +1,12 @@
+{
+  "name": "lgu-one-rules-test",
+  "private": true,
+  "description": "Firestore rules tests. Run: npm test (starts the Firestore emulator).",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project demo-lgu-rules \"node --test firestore.test.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "firebase": "^11.10.0"
+  }
+}
