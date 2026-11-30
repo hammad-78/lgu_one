@@ -1,5 +1,17 @@
 {
   "projects": {
     "default": "lgu-one-62f7c"
+  },
+  "targets": {
+    "lgu-one-62f7c": {
+      "hosting": {
+        "app": [
+          "lgu-one-62f7c"
+        ],
+        "portal": [
+          "lgu-portal"
+        ]
+      }
+    }
   }
 }
