@@ -48,6 +48,16 @@ abstract final class _Section {
   static const notify = 9;
 }
 
+/// Which section a tapped push alert opens (see functions/index.js).
+int? _sectionForAlert(String type) => switch (type) {
+  'admin_lost_found_pending' || 'admin_lost_found_report' => _Section.lostFound,
+  'admin_collaboration_pending' => _Section.collaborations,
+  'esociety_portal' => _Section.ventureHub,
+  'admin_event_pending' => _Section.events,
+  'admin_account_deletion_failed' => _Section.users,
+  _ => null,
+};
+
 /// The admin portal: every management screen in one sidebar (a drawer on
 /// phone widths), opening on an overview.
 class AdminHome extends StatelessWidget {
@@ -63,6 +73,7 @@ class AdminHome extends StatelessWidget {
       userName: admin.name,
       userEmail: admin.email,
       onSignOut: onSignOut,
+      sectionForAlert: _sectionForAlert,
       destinations: [
         PortalDestination(
           icon: Icons.dashboard_outlined,

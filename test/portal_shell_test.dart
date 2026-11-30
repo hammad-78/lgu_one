@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lgu_one/portal/portal_notifications.dart';
 import 'package:lgu_one/portal/portal_shell.dart';
 import 'package:lgu_one/theme.dart';
 
@@ -75,6 +76,7 @@ void main() {
             userName: 'Admin',
             userEmail: 'admin@example.com',
             onSignOut: () async {},
+            sectionForAlert: (type) => type == 'admin_job_alert' ? 1 : null,
             destinations: [
               PortalDestination(
                 icon: Icons.dashboard,
@@ -155,5 +157,28 @@ void main() {
     await pressBack(tester);
     expect(find.text('Sign out'), findsNothing);
     expect(appClosed(), isFalse);
+  });
+
+  testWidgets('a tapped alert opens its section', (tester) async {
+    await pumpPortal(tester);
+    expect(find.text('Overview'), findsOneWidget);
+
+    PortalNotifications.openedType.value = 'admin_job_alert';
+    await tester.pumpAndSettle();
+    expect(find.text('Jobs'), findsOneWidget);
+    expect(PortalNotifications.openedType.value, isNull);
+
+    // An alert type with no section leaves the portal where it is.
+    PortalNotifications.openedType.value = 'something_else';
+    await tester.pumpAndSettle();
+    expect(find.text('Jobs'), findsOneWidget);
+  });
+
+  testWidgets('an alert tapped before the portal opened is not lost', (
+    tester,
+  ) async {
+    PortalNotifications.openedType.value = 'admin_job_alert';
+    await pumpPortal(tester);
+    expect(find.text('Jobs'), findsOneWidget);
   });
 }

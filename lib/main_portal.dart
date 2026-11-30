@@ -6,6 +6,7 @@ import 'package:lgu_one/admin/admin_home.dart';
 import 'package:lgu_one/admin/share_import/share_intake.dart';
 import 'package:lgu_one/esociety/esociety_portal_screen.dart';
 import 'package:lgu_one/firebase_options.dart';
+import 'package:lgu_one/portal/portal_notifications.dart';
 import 'package:lgu_one/portal/portal_role.dart';
 import 'package:lgu_one/portal/portal_signin.dart';
 import 'package:lgu_one/theme.dart';
@@ -108,6 +109,7 @@ class _PortalGateState extends State<PortalGate> {
       _role = null;
       _resolvedUid = null;
     });
+    await PortalNotifications.stop();
     await PortalSignInScreen.signOutGoogle();
     await FirebaseAuth.instance.signOut();
   }
@@ -158,16 +160,22 @@ class _PortalGateState extends State<PortalGate> {
               return const _Loading();
             }
             return switch (role.data!) {
-              final AdminRole admin => _withShares(
-                AdminHome(
-                  key: ValueKey(user.uid),
-                  admin: admin,
-                  onSignOut: _signOut,
+              final AdminRole admin => _withAlerts(
+                user.uid,
+                _withShares(
+                  AdminHome(
+                    key: ValueKey(user.uid),
+                    admin: admin,
+                    onSignOut: _signOut,
+                  ),
                 ),
               ),
-              final SocietyRole society => EsocietyPortalScreen(
-                key: ValueKey(user.uid),
-                member: society.member,
+              final SocietyRole society => _withAlerts(
+                user.uid,
+                EsocietyPortalScreen(
+                  key: ValueKey(user.uid),
+                  member: society.member,
+                ),
               ),
               NoPortalAccess() => () {
                 _deny(user);
@@ -179,6 +187,14 @@ class _PortalGateState extends State<PortalGate> {
       },
     );
   }
+}
+
+/// Registers this phone for the signed-in account's push alerts.
+Widget _withAlerts(String uid, Widget portal) {
+  WidgetsBinding.instance.addPostFrameCallback(
+    (_) => PortalNotifications.start(uid),
+  );
+  return portal;
 }
 
 /// Opens any post shared into the app once an admin's portal is showing.

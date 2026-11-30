@@ -40,6 +40,17 @@ async function saveNotification(title, body, type, relatedId) {
     }
 }
 
+/**
+ * Device tokens of the student app. Phones running LGU Portal register with
+ * app: 'portal' and get admin alerts only, not student broadcasts.
+ */
+function studentTokens(snapshot) {
+    return snapshot.docs
+        .filter(doc => doc.data().app !== 'portal')
+        .map(doc => doc.data().token)
+        .filter(token => typeof token === 'string' && token.length > 0);
+}
+
 function chunk(items, size) {
     const chunks = [];
     for (let index = 0; index < items.length; index += size) {
@@ -65,9 +76,7 @@ async function sendLostFoundBroadcast(itemId, data) {
 
     try {
         const tokensSnapshot = await db.collection('device_tokens').get();
-        const allTokens = tokensSnapshot.docs
-            .map(doc => doc.data().token)
-            .filter(token => token); // send to ALL devices
+        const allTokens = studentTokens(tokensSnapshot);
 
         if (allTokens.length > 0) {
             await Promise.all(
@@ -108,9 +117,7 @@ async function sendCollaborationBroadcast(collabId, collabInfo) {
 
     try {
         const tokensSnapshot = await db.collection('device_tokens').get();
-        const allTokens = tokensSnapshot.docs
-            .map(doc => doc.data().token)
-            .filter(token => token); // send to ALL devices
+        const allTokens = studentTokens(tokensSnapshot);
 
         if (allTokens.length > 0) {
             await Promise.all(
@@ -201,9 +208,7 @@ exports.onAdminNotificationCreated = onDocumentCreated(
         await saveNotification(title, body, 'announcement', event.params.notificationId);
 
         const tokensSnapshot = await db.collection('device_tokens').get();
-        const tokens = [...new Set(tokensSnapshot.docs
-            .map(doc => doc.data().token)
-            .filter(token => typeof token === 'string' && token.length > 0))];
+        const tokens = [...new Set(studentTokens(tokensSnapshot))];
 
         if (tokens.length === 0) {
             console.log(
@@ -272,6 +277,16 @@ exports.onCollaborationUpdated = onDocumentUpdated(
             );
         }
 
+        // The owner asked to put a closed post back on the board.
+        if (beforeStatus === 'closed' && afterStatus === 'pending') {
+            await notifyAdmins(
+                'Ventures post wants back on the board',
+                `"${String(afterData.info.title || 'A post').slice(0, 80)}" by ${afterData.info.ownerName || 'a student'} is waiting for approval again.`,
+                'admin_collaboration_pending',
+                event.params.collabId,
+            );
+        }
+
         // If status changed to open (approved). Not while deactivated.
         if (beforeStatus !== 'open' && afterStatus === 'open' && !isOff) {
             await sendCollaborationBroadcast(event.params.collabId, afterData.info);
@@ -305,7 +320,7 @@ function sameTime(a, b) {
  * Sends a personal push to every device signed in as one of [uids]. Not
  * saved to the public notifications collection. Dead tokens are removed.
  */
-async function sendToUsers(uids, title, body, type) {
+async function sendToUsers(uids, title, body, type, id) {
     const ids = [...new Set(uids.filter(Boolean))];
     if (ids.length === 0) return;
 
@@ -325,7 +340,11 @@ async function sendToUsers(uids, title, body, type) {
         const response = await messaging.sendEachForMulticast({
             tokens: batchTokens,
             notification: { title, body: body.length > 200 ? `${body.slice(0, 199)}…` : body },
-            data: { type, click_action: 'FLUTTER_NOTIFICATION_CLICK' },
+            data: {
+                type,
+                ...(id ? { id: String(id) } : {}),
+                click_action: 'FLUTTER_NOTIFICATION_CLICK',
+            },
             android: { notification: { channelId: 'high_importance_channel' } },
         });
         response.responses.forEach((result, index) => {
@@ -341,6 +360,23 @@ async function sendToUsers(uids, title, body, type) {
         stale.forEach(token => batch.delete(db.collection('device_tokens').doc(token)));
         await batch.commit();
     }
+}
+
+async function adminUids() {
+    const snap = await db.collection('admins').get();
+    return snap.docs
+        .filter(doc => {
+            const d = doc.data();
+            return d.isAdmin === true
+                || String(d.isAdmin).toLowerCase() === 'true'
+                || String(d.role || '').toLowerCase() === 'admin';
+        })
+        .map(doc => doc.id);
+}
+
+/** Sends an alert to every admin's devices (the LGU Portal app). */
+async function notifyAdmins(title, body, type, id) {
+    await sendToUsers(await adminUids(), title, body, type, id);
 }
 
 async function societyMemberUids() {
@@ -499,9 +535,7 @@ exports.sendDailyEventReminders = onSchedule(
             if (eventsSnapshot.empty) return null;
 
             const tokensSnapshot = await db.collection('device_tokens').get();
-            const allTokens = tokensSnapshot.docs
-                .map(doc => doc.data().token)
-                .filter(token => token);
+            const allTokens = studentTokens(tokensSnapshot);
 
             if (allTokens.length === 0) return null;
 
@@ -549,14 +583,13 @@ exports.onLostFoundReportCreated = onDocumentCreated(
         const item = await db.collection('lost_found_items').doc(String(report.itemId)).get();
         if (!item.exists) return null;
 
-        const admins = await db.collection('admins').get();
         const title = String(item.data().title || 'A post').slice(0, 80);
         const reason = String(report.reason || 'No reason').slice(0, 80);
-        await sendToUsers(
-            admins.docs.map(doc => doc.id),
+        await notifyAdmins(
             'Lost & Found post reported',
             `"${title}" was reported: ${reason}. Review it under Reported.`,
             'admin_lost_found_report',
+            report.itemId,
         );
         return null;
     }
@@ -629,7 +662,65 @@ exports.onAccountDeletionRequested = onDocumentCreated(
         } catch (error) {
             console.error(`Account deletion for ${uid} failed:`, error);
             await requestRef.set({ error: String(error.message || error) }, { merge: true });
+            await notifyAdmins(
+                'Account deletion failed',
+                `A student's account deletion did not finish (${String(error.message || error).slice(0, 80)}). It needs a look in Firebase.`,
+                'admin_account_deletion_failed',
+                uid,
+            ).catch(e => console.error('Could not alert admins:', e));
         }
         return null;
     }
+);
+
+// --- Admin alerts: new items waiting for approval ---------------------------
+
+/** A student posted to Lost & Found: it waits for an admin's approval. */
+exports.onLostFoundItemCreated = onDocumentCreated(
+    'lost_found_items/{itemId}',
+    async (event) => {
+        const item = event.data ? event.data.data() : null;
+        if (!item || String(item.status || '').toLowerCase() !== 'pending') return null;
+        const kind = String(item.type || '').toLowerCase() === 'found' ? 'Found' : 'Lost';
+        await notifyAdmins(
+            `New ${kind} item to review`,
+            `"${String(item.title || 'An item').slice(0, 80)}" by ${item.ownerName || 'a student'} is waiting for approval.`,
+            'admin_lost_found_pending',
+            event.params.itemId,
+        );
+        return null;
+    },
+);
+
+/** A student posted to Ventures: it waits for an admin's approval. */
+exports.onCollaborationCreated = onDocumentCreated(
+    'collaborations/{collabId}',
+    async (event) => {
+        const data = event.data ? event.data.data() : null;
+        const info = data && data.info;
+        if (!info || String(info.status || '').toLowerCase() !== 'pending') return null;
+        await notifyAdmins(
+            'New Ventures post to review',
+            `"${String(info.title || 'A post').slice(0, 80)}" by ${info.ownerName || 'a student'} is waiting for approval.`,
+            'admin_collaboration_pending',
+            event.params.collabId,
+        );
+        return null;
+    },
+);
+
+/** Someone suggested an event from the app: it waits for an admin's approval. */
+exports.onEventSuggested = onDocumentCreated(
+    'events/{eventId}',
+    async (event) => {
+        const data = event.data ? event.data.data() : null;
+        if (!data || String(data.status || '').toLowerCase() !== 'pending') return null;
+        await notifyAdmins(
+            'New event suggestion',
+            `"${String(data.title || 'An event').slice(0, 80)}" was suggested and is waiting for approval.`,
+            'admin_event_pending',
+            event.params.eventId,
+        );
+        return null;
+    },
 );

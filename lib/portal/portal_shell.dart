@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:lgu_one/portal/portal_notifications.dart';
 import 'package:lgu_one/theme.dart';
 import 'package:lgu_one/utils/web_layout.dart';
 
@@ -85,6 +86,10 @@ class PortalShell extends StatefulWidget {
   final List<PortalDestination> destinations;
   final Future<void> Function() onSignOut;
 
+  /// The section a tapped push alert of this `type` opens, or null to just
+  /// show the portal.
+  final int? Function(String type)? sectionForAlert;
+
   const PortalShell({
     super.key,
     required this.title,
@@ -92,6 +97,7 @@ class PortalShell extends StatefulWidget {
     required this.userEmail,
     required this.destinations,
     required this.onSignOut,
+    this.sectionForAlert,
   });
 
   @override
@@ -108,6 +114,34 @@ class _PortalShellState extends State<PortalShell> {
   /// Sections are built the first time they are opened, then kept.
   final Set<int> _opened = {0};
   int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    PortalNotifications.openedType.addListener(_openAlert);
+    // An alert tapped while the app was closed arrives before the portal.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openAlert());
+  }
+
+  @override
+  void dispose() {
+    PortalNotifications.openedType.removeListener(_openAlert);
+    super.dispose();
+  }
+
+  void _openAlert() {
+    final type = PortalNotifications.openedType.value;
+    if (type == null || !mounted) return;
+    PortalNotifications.openedType.value = null;
+    final section = widget.sectionForAlert?.call(type);
+    if (section == null || section >= widget.destinations.length) return;
+    // Open the section at its first screen, where new items are listed.
+    _navigators[section].currentState?.popUntil((r) => r.isFirst);
+    setState(() {
+      _index = section;
+      _opened.add(section);
+    });
+  }
 
   void _select(int index) {
     if (index == _index) {
