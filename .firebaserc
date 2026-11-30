@@ -9,9 +9,10 @@
           "lgu-one-62f7c"
         ],
         "portal": [
-          "lgu-portal"
+          "lgu-connect-portal"
         ]
       }
     }
-  }
+  },
+  "etags": {}
 }
