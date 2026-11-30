@@ -62,3 +62,6 @@ app.*.map.json
 
 # Firebase CLI logs
 *-debug.log
+
+# Portal build secrets (App Check debug token), passed with --dart-define-from-file
+portal_secrets.json

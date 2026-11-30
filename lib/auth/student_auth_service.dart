@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:lgu_one/auth/google_client.dart';
 import 'package:lgu_one/auth/lgu_email_gate.dart';
 import 'package:lgu_one/notification/notification_service.dart';
 import 'package:lgu_one/utils/pakistani_phone_formatter.dart';
@@ -23,11 +24,6 @@ class StudentAuthException implements Exception {
 class StudentAuthService {
   StudentAuthService._();
   static final StudentAuthService instance = StudentAuthService._();
-
-  /// Web OAuth client (client_type 3 in google-services.json). Needed by
-  /// google_sign_in on Android to obtain the ID token Firebase verifies.
-  static const String _serverClientId =
-      '100691841842-ftr4i05a7p6kkojfb19nibliqkbi4118.apps.googleusercontent.com';
 
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -50,7 +46,7 @@ class StudentAuthService {
 
   Future<void> _ensureGoogleInit() {
     return _googleInit ??= GoogleSignIn.instance.initialize(
-      serverClientId: _serverClientId,
+      serverClientId: kGoogleServerClientId,
     );
   }
 

@@ -1,0 +1,30 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Student app",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "args": ["--flavor", "student"]
+    },
+    {
+      "name": "Portal app",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main_portal.dart",
+      "args": [
+        "--flavor",
+        "portal",
+        "--dart-define-from-file=portal_secrets.json"
+      ]
+    },
+    {
+      "name": "Portal (web, Chrome)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main_portal.dart",
+      "deviceId": "chrome"
+    }
+  ]
+}

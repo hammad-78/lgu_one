@@ -1,5 +1,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:lgu_one/auth/google_client.dart';
 import 'package:lgu_one/utils/web_layout.dart';
 
 /// The one sign-in for the web portal. Admins and Venture Hub society
@@ -9,6 +12,20 @@ class PortalSignInScreen extends StatefulWidget {
   /// signed out.
   final String? notice;
   const PortalSignInScreen({super.key, this.notice});
+
+  static Future<void>? _googleInit;
+
+  /// Forgets the Google account on the phone too, so the next Google
+  /// sign-in shows the account picker again.
+  static Future<void> signOutGoogle() async {
+    if (kIsWeb) return;
+    try {
+      await (_googleInit ??= GoogleSignIn.instance.initialize(
+        serverClientId: kGoogleServerClientId,
+      ));
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {}
+  }
 
   @override
   State<PortalSignInScreen> createState() => _PortalSignInScreenState();
@@ -56,10 +73,32 @@ class _PortalSignInScreenState extends State<PortalSignInScreen> {
     );
   }
 
+  /// Popup on the web; the phone's Google account picker in the Android app.
   Future<void> _signInWithGoogle() => _run(() async {
-    final provider = GoogleAuthProvider()
-      ..setCustomParameters({'prompt': 'select_account'});
-    await FirebaseAuth.instance.signInWithPopup(provider);
+    if (kIsWeb) {
+      final provider = GoogleAuthProvider()
+        ..setCustomParameters({'prompt': 'select_account'});
+      await FirebaseAuth.instance.signInWithPopup(provider);
+      return;
+    }
+    try {
+      await (PortalSignInScreen._googleInit ??= GoogleSignIn.instance
+          .initialize(serverClientId: kGoogleServerClientId));
+      final account = await GoogleSignIn.instance.authenticate();
+      final idToken = account.authentication.idToken;
+      if (idToken == null) {
+        throw FirebaseAuthException(code: 'missing-id-token');
+      }
+      await FirebaseAuth.instance.signInWithCredential(
+        GoogleAuthProvider.credential(idToken: idToken),
+      );
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled ||
+          e.code == GoogleSignInExceptionCode.interrupted) {
+        throw FirebaseAuthException(code: 'popup-closed-by-user');
+      }
+      throw FirebaseAuthException(code: 'google-${e.code.name}');
+    }
   });
 
   static String _authError(String code) => switch (code) {

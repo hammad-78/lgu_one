@@ -7,7 +7,7 @@
 
 
     <application
-        android:label="LGU-Connect"
+        android:label="${appLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

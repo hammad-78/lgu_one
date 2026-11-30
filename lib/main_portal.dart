@@ -1,20 +1,39 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:lgu_one/admin/admin_home.dart';
+import 'package:lgu_one/admin/share_import/share_intake.dart';
 import 'package:lgu_one/esociety/esociety_portal_screen.dart';
 import 'package:lgu_one/firebase_options.dart';
 import 'package:lgu_one/portal/portal_role.dart';
 import 'package:lgu_one/portal/portal_signin.dart';
 import 'package:lgu_one/theme.dart';
 
-/// Web portal for admins and Venture Hub society accounts, hosted apart from
-/// the student app:
-///   flutter build web -t lib/main_portal.dart --output build/portal
+/// Portal for admins and Venture Hub society accounts, apart from the
+/// student app:
+///   web:     flutter build web -t lib/main_portal.dart --output build/portal
+///   Android: flutter build apk --flavor portal -t lib/main_portal.dart
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await Firebase.initializeApp(options: _portalFirebaseOptions());
+
+  // Admins share WhatsApp posts into the Android app to publish them.
+  ShareIntake.start();
+
   runApp(const PortalApp());
+}
+
+/// The Android portal is its own Firebase app (com.lgu.portal), so it needs
+/// its own app id; everything else matches the student app's options.
+FirebaseOptions _portalFirebaseOptions() {
+  final base = DefaultFirebaseOptions.currentPlatform;
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    return base.copyWith(
+      appId: '1:100691841842:android:7e00fcabcd560527117d2b',
+    );
+  }
+  return base;
 }
 
 class PortalApp extends StatefulWidget {
@@ -46,6 +65,7 @@ class _PortalAppState extends State<PortalApp> {
       child: AnimatedBuilder(
         animation: _themeController,
         builder: (context, _) => MaterialApp(
+          navigatorKey: appNavigatorKey,
           debugShowCheckedModeBanner: false,
           title: 'LGU Connect Portal',
           theme: AppTheme.lightTheme,
@@ -88,6 +108,7 @@ class _PortalGateState extends State<PortalGate> {
       _role = null;
       _resolvedUid = null;
     });
+    await PortalSignInScreen.signOutGoogle();
     await FirebaseAuth.instance.signOut();
   }
 
@@ -103,6 +124,7 @@ class _PortalGateState extends State<PortalGate> {
         _role = null;
         _resolvedUid = null;
       });
+      await PortalSignInScreen.signOutGoogle();
       await FirebaseAuth.instance.signOut();
     });
   }
@@ -136,10 +158,12 @@ class _PortalGateState extends State<PortalGate> {
               return const _Loading();
             }
             return switch (role.data!) {
-              final AdminRole admin => AdminHome(
-                key: ValueKey(user.uid),
-                admin: admin,
-                onSignOut: _signOut,
+              final AdminRole admin => _withShares(
+                AdminHome(
+                  key: ValueKey(user.uid),
+                  admin: admin,
+                  onSignOut: _signOut,
+                ),
               ),
               final SocietyRole society => EsocietyPortalScreen(
                 key: ValueKey(user.uid),
@@ -155,6 +179,12 @@ class _PortalGateState extends State<PortalGate> {
       },
     );
   }
+}
+
+/// Opens any post shared into the app once an admin's portal is showing.
+Widget _withShares(Widget adminHome) {
+  WidgetsBinding.instance.addPostFrameCallback((_) => ShareIntake.markReady());
+  return adminHome;
 }
 
 class _Loading extends StatelessWidget {

@@ -17,7 +17,7 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace = "com.lgu.app"
-    compileSdk = 37 // receive_sharing_intent needs 37
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -36,6 +36,24 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    // Two apps from one codebase, installable side by side:
+    //   student -> lib/main.dart        (Play Store, com.lgu.app)
+    //   portal  -> lib/main_portal.dart (admins and Venture Hub societies)
+    // pubspec.yaml sets student as the default flavor.
+    flavorDimensions += "app"
+    productFlavors {
+        create("student") {
+            dimension = "app"
+            applicationId = "com.lgu.app"
+            manifestPlaceholders["appLabel"] = "LGU-Connect"
+        }
+        create("portal") {
+            dimension = "app"
+            applicationId = "com.lgu.portal"
+            manifestPlaceholders["appLabel"] = "LGU Portal"
+        }
     }
 
     if (keystorePropertiesFile.exists()) {

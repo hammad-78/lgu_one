@@ -37,6 +37,7 @@ dependencies:
   share_plus: ^10.1.4
   google_sign_in: ^7.2.0
   firebase_ai: ^4.0.0
+  receive_sharing_intent: ^1.9.0
   firebase_app_check: ^0.4.9
 
 
@@ -67,6 +68,8 @@ dev_dependencies:
 
 
 flutter:
+  # Android builds and runs use the student app unless --flavor portal is given.
+  default-flavor: student
 
   uses-material-design: true
   assets:
