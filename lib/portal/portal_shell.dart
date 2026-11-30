@@ -45,12 +45,29 @@ class PortalScope extends InheritedWidget {
       (old.openMenu == null) != (openMenu == null);
 }
 
-/// The menu button a section's root screen puts in its AppBar `leading`.
-/// Returns null outside a portal or on wide windows, so the AppBar keeps its
-/// usual behaviour (e.g. a back button on the phone app).
+/// Which section (index into [PortalShell.destinations]) a screen is in.
+class _SectionScope extends InheritedWidget {
+  final int index;
+  const _SectionScope({required this.index, required super.child});
+
+  @override
+  bool updateShouldNotify(_SectionScope old) => old.index != index;
+}
+
+/// The leading button a section's root screen puts in its AppBar. On phone
+/// widths the first section (Overview) gets the menu button and every other
+/// section a back arrow to Overview. Returns null outside a portal and on
+/// wide windows (the sidebar is always visible there), so the AppBar keeps
+/// its usual behaviour.
 Widget? portalMenuButton(BuildContext context) {
-  final openMenu = PortalScope.maybeOf(context)?.openMenu;
-  if (openMenu == null) return null;
+  final scope = PortalScope.maybeOf(context);
+  final openMenu = scope?.openMenu;
+  if (scope == null || openMenu == null) return null;
+  final section =
+      context.dependOnInheritedWidgetOfExactType<_SectionScope>()?.index ?? 0;
+  if (section != 0) {
+    return BackButton(onPressed: () => scope.select(0));
+  }
   return IconButton(
     tooltip: 'Menu',
     icon: const Icon(Icons.menu),
@@ -131,19 +148,35 @@ class _PortalShellState extends State<PortalShell> {
   Widget build(BuildContext context) {
     final wide = isWideWeb(context);
 
-    final content = IndexedStack(
+    final sections = IndexedStack(
       index: _index,
       children: [
         for (var i = 0; i < widget.destinations.length; i++)
           _opened.contains(i)
-              ? Navigator(
-                  key: _navigators[i],
-                  onGenerateRoute: (_) => MaterialPageRoute(
-                    builder: widget.destinations[i].builder,
+              ? _SectionScope(
+                  index: i,
+                  child: Navigator(
+                    key: _navigators[i],
+                    onGenerateRoute: (_) => MaterialPageRoute(
+                      builder: widget.destinations[i].builder,
+                    ),
                   ),
                 )
               : const SizedBox.shrink(),
       ],
+    );
+
+    // A section's navigator reports "can't handle back" whenever its own
+    // stack is at its first screen, and Flutter forwards that to Android
+    // past this shell's PopScope, so Android would close the app. The shell
+    // always handles back (see _handleBack), so report that instead.
+    final content = NotificationListener<NavigationNotification>(
+      onNotification: (notification) {
+        if (notification.canHandlePop) return false;
+        const NavigationNotification(canHandlePop: true).dispatch(context);
+        return true;
+      },
+      child: sections,
     );
 
     final sidebar = _Sidebar(
