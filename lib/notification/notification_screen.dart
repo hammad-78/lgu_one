@@ -220,6 +220,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
         return Icons.newspaper;
       case 'jobs':
         return Icons.work_outline;
+      case 'ventures_promo':
+        return Icons.lightbulb_outline;
       default:
         return Icons.notifications;
     }
@@ -237,6 +239,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
         return Colors.indigo;
       case 'jobs':
         return Colors.teal;
+      case 'ventures_promo':
+        return Colors.amber.shade800;
       default:
         return Colors.grey;
     }

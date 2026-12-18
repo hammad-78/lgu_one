@@ -1312,6 +1312,115 @@ exports.sendDailyJobsNotification = onSchedule(
     },
 );
 
+// --- Ventures promotion -------------------------------------------------------
+
+/** Pakistan weekdays the Ventures promotion goes out: 2 Tuesday, 6 Saturday. */
+const VENTURES_PROMO_DAYS = [2, 6];
+
+/**
+ * Wording for each theme, rotated so the text changes every time.
+ * 'share' opens the idea form; 'explore' opens the Ventures board.
+ * Partner messages take (openTeams, aRole).
+ */
+const VENTURES_MESSAGES = {
+    post: {
+        action: 'share',
+        texts: [
+            () => ({ title: 'Got a startup idea? 💡', body: 'Post it on Ventures and find students who want to build it with you.' }),
+            () => ({ title: 'Turn your idea into a team', body: 'Share your project on Ventures. Developers, designers and marketers are looking for one.' }),
+            () => ({ title: 'Your FYP needs a team?', body: 'Post it on Ventures and let the right teammates find you.' }),
+            () => ({ title: 'Start something this week 🚀', body: 'Put your idea on the Ventures board. It takes two minutes.' }),
+        ],
+    },
+    society: {
+        action: 'share',
+        texts: [
+            () => ({ title: 'Pitch to the Entrepreneurship Society', body: 'Send your idea from Ventures and the society may invite you to a meeting.' }),
+            () => ({ title: 'Want mentors for your startup?', body: "Tick 'Send to the Entrepreneurship Society' when you post your idea on Ventures." }),
+            () => ({ title: 'Your idea deserves a hearing 🎤', body: 'Share it with the Entrepreneurship Society through Ventures and get their feedback.' }),
+        ],
+    },
+    partners: {
+        action: 'explore',
+        texts: [
+            (n, role) => ({ title: `${n} teams are looking for members`, body: role ? `Someone needs a ${role}. Could it be you? Open Ventures.` : 'Join a student startup or project on Ventures.' }),
+            (n, role) => ({ title: 'Find your co-founder 🤝', body: `${n} student project${n === 1 ? ' is' : 's are'} open on Ventures${role ? `, including one that needs a ${role}` : ''}.` }),
+            (n) => ({ title: 'Looking for a project to join?', body: `Browse ${n} open team${n === 1 ? '' : 's'} on Ventures and message the founders.` }),
+        ],
+    },
+};
+
+/**
+ * Chooses the Ventures promotion for [now] given the open teams, or null on
+ * days it doesn't go out. [openTeams] is how many posts are live and
+ * [roles] the roles they want, most wanted first.
+ */
+function pickVenturesPromo(now, openTeams, roles) {
+    const pakistanNow = new Date(now.getTime() + 5 * 60 * 60 * 1000);
+    if (!VENTURES_PROMO_DAYS.includes(pakistanNow.getUTCDay())) return null;
+
+    // Count promotion days so far, to rotate themes and wording.
+    const day = pakistanDay(now);
+    const week = Math.floor((day + 4) / 7); // weeks starting Sunday
+    const slot = week * VENTURES_PROMO_DAYS.length
+        + VENTURES_PROMO_DAYS.indexOf(pakistanNow.getUTCDay());
+
+    // Partner messages only make sense when teams are open.
+    const themes = openTeams > 0 ? ['post', 'partners', 'society'] : ['post', 'society'];
+    const theme = themes[slot % themes.length];
+    const { action, texts } = VENTURES_MESSAGES[theme];
+    const round = Math.floor(slot / themes.length);
+    const role = roles.length > 0 ? roles[round % Math.min(roles.length, 3)] : '';
+    return { theme, action, ...texts[round % texts.length](openTeams, role) };
+}
+
+/**
+ * Twice a week (Tuesday and Saturday, 5 PM Pakistan time) encourages
+ * students to post a venture, send their idea to the Entrepreneurship
+ * Society or join a team looking for partners. Runs daily; the other days
+ * it does nothing.
+ */
+exports.sendVenturesPromotion = onSchedule(
+    {
+        schedule: '0 17 * * *',
+        timeZone: 'Asia/Karachi',
+    },
+    async () => {
+        const now = new Date();
+        const open = await db.collection('collaborations').where('info.status', '==', 'open').get();
+        const live = open.docs.map(doc => doc.data().info || {}).filter(info => info.adminDeactivated !== true);
+
+        // The roles teams ask for most, to name one in the message.
+        const roleCounts = new Map();
+        live.forEach(info => (Array.isArray(info.requiredPosts) ? info.requiredPosts : []).forEach(role => {
+            const name = String(role || '').trim();
+            if (name) roleCounts.set(name, (roleCounts.get(name) || 0) + 1);
+        }));
+        const roles = [...roleCounts.entries()]
+            .sort((a, b) => b[1] - a[1])
+            .map(([name]) => shorten(name, 40));
+
+        const pick = pickVenturesPromo(now, live.length, roles);
+        if (!pick) return null;
+
+        await saveNotification(pick.title, pick.body, 'ventures_promo', pick.action);
+
+        const tokens = studentTokens(await db.collection('device_tokens').get());
+        if (tokens.length === 0) return null;
+        const { sent, failed } = await sendMulticast(tokens, {
+            notification: { title: pick.title, body: pick.body },
+            data: {
+                type: 'ventures_promo',
+                id: pick.action,
+                click_action: 'FLUTTER_NOTIFICATION_CLICK',
+            },
+            android: { notification: { channelId: 'high_importance_channel' } },
+        });
+        console.log(`Ventures promotion (${pick.theme}) sent to ${sent} device(s), ${failed} failed.`);
+        return null;
+    },
+);
+
 /** Someone suggested an event from the app: it waits for an admin's approval. */
 exports.onEventSuggested = onDocumentCreated(
     'events/{eventId}',

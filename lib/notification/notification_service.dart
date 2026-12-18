@@ -10,6 +10,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:lgu_one/auth/lgu_email_gate.dart';
+import 'package:lgu_one/ventures/share_idea_screen.dart';
 import 'package:lgu_one/ventures/ventures_screen.dart';
 import 'package:lgu_one/Lost_Found/listing_screen.dart';
 import 'package:lgu_one/jobs/jobs_board_screen.dart';
@@ -259,6 +260,10 @@ class NotificationService {
       await _openNews(context, id);
       return;
     }
+    if (type == 'ventures_promo') {
+      await _openVenturesPromo(context, id);
+      return;
+    }
     final (Widget? screen, bool studentOnly) = switch (type) {
       _esocietyIdeaType => (
         const VenturesScreen(initialTab: VenturesTab.mine),
@@ -275,6 +280,25 @@ class NotificationService {
     if (studentOnly && !await LguEmailGate.ensureVerified(context)) return;
     if (!context.mounted) return;
     Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+  }
+
+  /// The Ventures promotion: [action] 'share' opens the idea form (which can
+  /// also send it to the Entrepreneurship Society), anything else the board.
+  static Future<void> _openVenturesPromo(
+    BuildContext context,
+    String? action,
+  ) async {
+    if (!await LguEmailGate.ensureVerified(context)) return;
+    if (!context.mounted) return;
+    final student = FirebaseAuth.instance.currentUser;
+    if (action == 'share' && student != null) {
+      await shareIdea(context, student);
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const VenturesScreen()),
+    );
   }
 
   /// Opens the news item [id], if it still exists.
