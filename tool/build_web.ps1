@@ -27,8 +27,24 @@ if ($Only -in 'both', 'portal') {
     $html = $html -replace '<title>.*?</title>', '<title>LGU Connect Portal</title>'
     $html = $html -replace '(<meta name="description" content=")[^"]*(")', '${1}LGU Connect admin and Venture Hub portal${2}'
     $html = $html -replace '(<meta name="apple-mobile-web-app-title" content=")[^"]*(")', '${1}LGU Portal${2}'
+
+    # The student app's SEO (index.html) must not leak into the portal:
+    # point previews at the portal, mark it noindex, and drop the
+    # structured data and the static intro text.
+    $portalUrl = 'https://lgu-connect-portal.web.app/'
+    $html = $html -replace '(<meta name="robots" content=")[^"]*(")', '${1}noindex, nofollow${2}'
+    $html = $html -replace '(<link rel="canonical" href=")[^"]*(")', "`${1}$portalUrl`${2}"
+    $html = $html -replace '(<meta property="og:url" content=")[^"]*(")', "`${1}$portalUrl`${2}"
+    $html = $html -replace '(<meta (?:property="og:title"|name="twitter:title") content=")[^"]*(")', '${1}LGU Connect Portal${2}'
+    $html = $html -replace '(<meta (?:property="og:description"|name="twitter:description") content=")[^"]*(")', '${1}LGU Connect admin and Venture Hub portal${2}'
+    $html = $html -replace '(<meta property="og:image" content=")https://lgu-one-62f7c\.web\.app/', "`${1}$portalUrl"
+    $html = $html -replace '(<meta name="twitter:image" content=")https://lgu-one-62f7c\.web\.app/', "`${1}$portalUrl"
+    $html = $html -replace '(?s)\s*<meta name="keywords"[^>]*>', ''
+    $html = $html -replace '(?s)\s*<!-- Structured data -->\s*<script type="application/ld\+json">.*?</script>', ''
+    $html = $html -replace '(?s)<div id="seo-splash">.*?</main>\s*</div>', ''
     Set-Content $index $html -NoNewline
 
     # Keep search engines out of the portal.
     Set-Content 'build/portal/robots.txt' "User-agent: *`nDisallow: /`n" -NoNewline
+    Remove-Item 'build/portal/sitemap.xml' -ErrorAction SilentlyContinue
 }

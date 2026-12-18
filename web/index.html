@@ -1,38 +1,143 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
+    $FLUTTER_BASE_HREF is replaced by the value of `--base-href` at build time.
   -->
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
 
-  <!-- iOS meta tags & icons -->
+  <!-- Primary SEO -->
+  <title>LGU Connect – Events, Societies, Jobs &amp; GPA Calculator for LGU Students</title>
+  <meta name="description" content="LGU Connect is a free student app for Lahore Garrison University: upcoming events, societies, campus news, jobs and internships, lost and found, student collaboration and a GPA/CGPA calculator, all in one place.">
+  <meta name="keywords" content="LGU, Lahore Garrison University, LGU Connect, LGU student app, LGU events, LGU societies, LGU GPA calculator, CGPA calculator, LGU jobs, LGU internships, LGU lost and found">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="author" content="Hammad Ali Khan">
+  <meta name="application-name" content="LGU Connect">
+  <meta name="theme-color" content="#4CAF50">
+  <link rel="canonical" href="https://lgu-one-62f7c.web.app/">
+
+  <!-- Open Graph (WhatsApp, Facebook, LinkedIn previews) -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="LGU Connect">
+  <meta property="og:title" content="LGU Connect – the student app for Lahore Garrison University">
+  <meta property="og:description" content="Events, societies, news, jobs and internships, lost and found and a GPA/CGPA calculator for LGU students.">
+  <meta property="og:url" content="https://lgu-one-62f7c.web.app/">
+  <meta property="og:image" content="https://lgu-one-62f7c.web.app/icons/Icon-512.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="LGU Connect app icon">
+  <meta property="og:locale" content="en_PK">
+
+  <!-- Twitter / X -->
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="LGU Connect – the student app for Lahore Garrison University">
+  <meta name="twitter:description" content="Events, societies, news, jobs and internships, lost and found and a GPA/CGPA calculator for LGU students.">
+  <meta name="twitter:image" content="https://lgu-one-62f7c.web.app/icons/Icon-512.png">
+
+  <!-- iOS / PWA -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="lgu_one">
+  <meta name="apple-mobile-web-app-title" content="LGU Connect">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
-
-  <title>lgu_one</title>
   <link rel="manifest" href="manifest.json">
+
+  <!-- Structured data -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "name": "LGU Connect",
+        "url": "https://lgu-one-62f7c.web.app/",
+        "description": "Free student app for Lahore Garrison University with events, societies, campus news, jobs and internships, lost and found, student collaboration and a GPA/CGPA calculator.",
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "Android, Web",
+        "image": "https://lgu-one-62f7c.web.app/icons/Icon-512.png",
+        "inLanguage": "en",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "PKR" },
+        "audience": {
+          "@type": "EducationalAudience",
+          "educationalRole": "student"
+        },
+        "about": {
+          "@type": "CollegeOrUniversity",
+          "name": "Lahore Garrison University",
+          "url": "https://lgu.edu.pk/"
+        },
+        "author": { "@type": "Person", "name": "Hammad Ali Khan" }
+      },
+      {
+        "@type": "WebSite",
+        "name": "LGU Connect",
+        "url": "https://lgu-one-62f7c.web.app/"
+      }
+    ]
+  }
+  </script>
+
+  <style>
+    /* Static intro shown while Flutter loads. It gives search engines and
+       link previewers real text to read (Flutter itself draws on a canvas),
+       and is removed once the app paints its first frame. */
+    #seo-splash {
+      position: fixed; inset: 0; z-index: 0;
+      display: flex; align-items: center; justify-content: center;
+      padding: 24px; box-sizing: border-box; overflow: auto;
+      background: #f4faf4; color: #1b3a1d;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    #seo-splash main { max-width: 560px; text-align: center; }
+    #seo-splash img { width: 88px; height: 88px; border-radius: 20px; }
+    #seo-splash h1 { font-size: 1.6rem; margin: 16px 0 8px; color: #2E7D32; }
+    #seo-splash p { line-height: 1.5; margin: 0 0 12px; }
+    #seo-splash ul { list-style: none; padding: 0; margin: 0 0 16px; line-height: 1.8; font-size: .95rem; }
+    #seo-splash small { opacity: .7; }
+    #seo-splash .loader {
+      width: 28px; height: 28px; margin: 8px auto 16px;
+      border: 3px solid #c8e6c9; border-top-color: #4CAF50; border-radius: 50%;
+      animation: seo-spin .8s linear infinite;
+    }
+    @keyframes seo-spin { to { transform: rotate(360deg); } }
+    @media (prefers-color-scheme: dark) {
+      #seo-splash { background: #021E16; color: #cfd8dc; }
+      #seo-splash h1 { color: #81C784; }
+    }
+  </style>
 </head>
 <body>
+  <div id="seo-splash">
+    <main>
+      <img src="icons/Icon-192.png" alt="LGU Connect logo" width="88" height="88">
+      <h1>LGU Connect</h1>
+      <p>The student app for <strong>Lahore Garrison University</strong>. Everything you need around campus, in one place.</p>
+      <div class="loader" role="progressbar" aria-label="Loading"></div>
+      <ul>
+        <li>Upcoming events and university societies</li>
+        <li>Campus news</li>
+        <li>Jobs and internships</li>
+        <li>Lost and found board</li>
+        <li>Student collaboration</li>
+        <li>GPA and CGPA calculator</li>
+      </ul>
+      <small>An independent student project, not affiliated with Lahore Garrison University.</small>
+    </main>
+  </div>
+  <noscript>
+    <p style="text-align:center;font-family:sans-serif">LGU Connect needs JavaScript to run. Please enable it in your browser.</p>
+  </noscript>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var s = document.getElementById('seo-splash');
+      if (s) s.remove();
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://lgu-one-62f7c.web.app/sitemap.xml
