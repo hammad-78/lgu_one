@@ -46,5 +46,5 @@ if ($Only -in 'both', 'portal') {
 
     # Keep search engines out of the portal.
     Set-Content 'build/portal/robots.txt' "User-agent: *`nDisallow: /`n" -NoNewline
-    Remove-Item 'build/portal/sitemap.xml' -ErrorAction SilentlyContinue
+    Remove-Item 'build/portal/sitemap.xml', 'build/portal/delete-account.html' -ErrorAction SilentlyContinue
 }
