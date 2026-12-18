@@ -85,7 +85,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
-                child: CircularProgressIndicator(color: Colors.green));
+              child: CircularProgressIndicator(color: Colors.green),
+            );
           }
 
           if (snapshot.hasError) {
@@ -93,7 +94,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.error_outline, size: 60, color: Colors.red.shade300),
+                  Icon(
+                    Icons.error_outline,
+                    size: 60,
+                    color: Colors.red.shade300,
+                  ),
                   const SizedBox(height: 16),
                   Text(
                     'Error loading notifications:\n${snapshot.error}',
@@ -110,11 +115,16 @@ class _NotificationScreenState extends State<NotificationScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.notifications_off_outlined,
-                      size: 60, color: Colors.grey.shade400),
+                  Icon(
+                    Icons.notifications_off_outlined,
+                    size: 60,
+                    color: Colors.grey.shade400,
+                  ),
                   const SizedBox(height: 16),
-                  const Text("No notifications yet",
-                      style: TextStyle(color: Colors.grey)),
+                  const Text(
+                    "No notifications yet",
+                    style: TextStyle(color: Colors.grey),
+                  ),
                 ],
               ),
             );
@@ -141,17 +151,21 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                 elevation: isSeen ? 0 : 2,
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 color: isSeen
                     ? (isDark ? Colors.grey.shade900 : Colors.grey.shade50)
                     : (isDark ? const Color(0xFF0B3D2E) : Colors.white),
                 child: ListTile(
                   onTap: () => _markAsSeen(id),
                   leading: CircleAvatar(
-                    backgroundColor:
-                        _getIconColor(data['type']).withValues(alpha: 0.1),
-                    child: Icon(_getIcon(data['type']),
-                        color: _getIconColor(data['type'])),
+                    backgroundColor: _getIconColor(
+                      data['type'],
+                    ).withValues(alpha: 0.1),
+                    child: Icon(
+                      _getIcon(data['type']),
+                      color: _getIconColor(data['type']),
+                    ),
                   ),
                   title: Text(
                     data['title'] ?? 'Notification',
@@ -168,8 +182,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
                       const SizedBox(height: 6),
                       Text(
                         timeStr,
-                        style:
-                            TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey.shade600,
+                        ),
                       ),
                     ],
                   ),
@@ -200,6 +216,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
         return Icons.groups;
       case 'lost_found':
         return Icons.search;
+      case 'news':
+        return Icons.newspaper;
+      case 'jobs':
+        return Icons.work_outline;
       default:
         return Icons.notifications;
     }
@@ -213,6 +233,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
         return Colors.blue;
       case 'lost_found':
         return Colors.green;
+      case 'news':
+        return Colors.indigo;
+      case 'jobs':
+        return Colors.teal;
       default:
         return Colors.grey;
     }

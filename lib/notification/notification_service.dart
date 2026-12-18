@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -10,6 +12,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:lgu_one/auth/lgu_email_gate.dart';
 import 'package:lgu_one/ventures/ventures_screen.dart';
 import 'package:lgu_one/Lost_Found/listing_screen.dart';
+import 'package:lgu_one/jobs/jobs_board_screen.dart';
+import 'package:lgu_one/news_section/news_detail_screen.dart';
+import 'package:lgu_one/news_section/news_model.dart';
 
 @pragma('vm:entry-point')
 void notificationTapBackground(NotificationResponse notificationResponse) {}
@@ -116,6 +121,10 @@ class NotificationService {
   static Future<void> showNotification(RemoteMessage message) async {
     debugPrint("showNotification called: ${message.notification?.title}");
     final int id = Random.secure().nextInt(100000);
+    // News carries a picture. In the background Android shows it itself;
+    // in the foreground this local notification shows it.
+    final picture = await _downloadPicture(message.data['image']);
+    final body = message.notification?.body;
     final AndroidNotificationDetails androidNotificationDetails =
         AndroidNotificationDetails(
           _androidChannelId,
@@ -124,6 +133,14 @@ class NotificationService {
           importance: Importance.high,
           priority: Priority.high,
           ticker: 'ticker',
+          largeIcon: picture == null ? null : ByteArrayAndroidBitmap(picture),
+          styleInformation: picture == null
+              ? BigTextStyleInformation(body ?? '')
+              : BigPictureStyleInformation(
+                  ByteArrayAndroidBitmap(picture),
+                  hideExpandedLargeIcon: true,
+                  summaryText: body,
+                ),
         );
 
     final NotificationDetails notificationDetails = NotificationDetails(
@@ -133,10 +150,38 @@ class NotificationService {
     await _flutterLocalNotificationsPlugin.show(
       id: id,
       title: message.notification?.title,
-      body: message.notification?.body,
+      body: body,
       notificationDetails: notificationDetails,
-      payload: message.data['type'],
+      payload: jsonEncode({
+        'type': message.data['type'],
+        if (message.data['id'] != null) 'id': message.data['id'],
+      }),
     );
+  }
+
+  /// Downloads a notification picture, or null if there is none, it is too
+  /// big (over 2 MB) or it can't be fetched within a few seconds.
+  static Future<Uint8List?> _downloadPicture(String? url) async {
+    final uri = Uri.tryParse(url?.trim() ?? '');
+    if (uri == null || uri.scheme != 'https') return null;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final response = await (await client.getUrl(
+        uri,
+      )).close().timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) return null;
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in response.timeout(const Duration(seconds: 8))) {
+        builder.add(chunk);
+        if (builder.length > 2 * 1024 * 1024) return null;
+      }
+      return builder.takeBytes();
+    } catch (e) {
+      debugPrint('Could not load notification picture: $e');
+      return null;
+    } finally {
+      client.close(force: true);
+    }
   }
 
   Future<String?> getDeviceToken() async {
@@ -205,7 +250,15 @@ class NotificationService {
 
   /// Opens the screen a notification is about. Lost & Found and Ventures
   /// need a signed-in student, so those ask for sign-in first.
-  static Future<void> _openForType(BuildContext context, String? type) async {
+  static Future<void> _openForType(
+    BuildContext context,
+    String? type, [
+    String? id,
+  ]) async {
+    if (type == 'news') {
+      await _openNews(context, id);
+      return;
+    }
     final (Widget? screen, bool studentOnly) = switch (type) {
       _esocietyIdeaType => (
         const VenturesScreen(initialTab: VenturesTab.mine),
@@ -215,6 +268,7 @@ class NotificationService {
       'lost_found' => (const ListingsScreen(), true),
       // Approval or rejection of the student's own post.
       'lost_found_mine' => (const ListingsScreen(showMine: true), true),
+      'jobs' => (const JobsBoardScreen(), false),
       _ => (null, false),
     };
     if (screen == null) return;
@@ -223,11 +277,43 @@ class NotificationService {
     Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
   }
 
-  Future<void> handleMessageByPayload(BuildContext context, String? payload) =>
-      _openForType(context, payload);
+  /// Opens the news item [id], if it still exists.
+  static Future<void> _openNews(BuildContext context, String? id) async {
+    if (id == null || id.isEmpty) return;
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('news')
+          .doc(id)
+          .get();
+      if (!doc.exists || !context.mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => NewsDetailScreen(news: NewsModel.fromDocument(doc)),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Could not open news $id: $e');
+    }
+  }
+
+  /// A local notification's payload: JSON with type and id, or (older
+  /// notifications) just the type.
+  Future<void> handleMessageByPayload(BuildContext context, String? payload) {
+    String? type = payload;
+    String? id;
+    try {
+      final decoded = jsonDecode(payload ?? '');
+      if (decoded is Map) {
+        type = decoded['type']?.toString();
+        id = decoded['id']?.toString();
+      }
+    } catch (_) {}
+    return _openForType(context, type, id);
+  }
 
   Future<void> handleMessage(BuildContext context, RemoteMessage message) =>
-      _openForType(context, message.data['type']);
+      _openForType(context, message.data['type'], message.data['id']);
 
   Future<void> setupInteractMessage(BuildContext context) async {
     // terminated state
