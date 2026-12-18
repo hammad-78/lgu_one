@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:lgu_one/portal/portal_shell.dart';
 import 'package:intl/intl.dart';
 import '../utils/web_layout.dart';
+import 'ai_verdict_note.dart';
 
 class AdminCollaboration extends StatefulWidget {
   const AdminCollaboration({super.key});
@@ -427,6 +428,7 @@ class _AdminCollaborationState extends State<AdminCollaboration> {
                 }).toList(),
               ),
             ],
+            AiVerdictNote(board: 'ventures', itemId: docId),
             const SizedBox(height: 10),
             Wrap(
               runSpacing: 6,

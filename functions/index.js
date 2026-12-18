@@ -5,6 +5,11 @@ const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestor
 const { getMessaging } = require("firebase-admin/messaging");
 const { getAuth } = require("firebase-admin/auth");
 const { getStorage } = require("firebase-admin/storage");
+const { defineSecret } = require("firebase-functions/params");
+const { judgePost, decide, MODEL: MODERATION_MODEL } = require("./moderation");
+
+/** LGU Portal's App Check debug token for Firebase AI in lgu-one-ai (see moderation.js). */
+const AI_APPCHECK_DEBUG_TOKEN = defineSecret("AI_APPCHECK_DEBUG_TOKEN");
 
 if (!admin.apps || !admin.apps.length) {
     admin.initializeApp();
@@ -59,6 +64,41 @@ function chunk(items, size) {
     return chunks;
 }
 
+const DEAD_TOKEN_CODES = new Set([
+    'messaging/registration-token-not-registered',
+    'messaging/invalid-registration-token',
+]);
+
+/**
+ * Sends [message] (everything but `tokens`) to [tokens] in batches of 500.
+ * Tokens FCM reports as uninstalled or invalid are deleted from
+ * device_tokens (the token is the document id), so later sends skip them.
+ * Returns how many devices accepted it and how many failed.
+ */
+async function sendMulticast(tokens, message) {
+    const unique = [...new Set(tokens)];
+    const dead = [];
+    let sent = 0;
+    let failed = 0;
+    for (const batchTokens of chunk(unique, 500)) {
+        const response = await messaging.sendEachForMulticast({ ...message, tokens: batchTokens });
+        sent += response.successCount;
+        failed += response.failureCount;
+        response.responses.forEach((result, index) => {
+            if (!result.success && result.error && DEAD_TOKEN_CODES.has(result.error.code)) {
+                dead.push(batchTokens[index]);
+            }
+        });
+    }
+    for (const group of chunk(dead, 500)) {
+        const batch = db.batch();
+        group.forEach(token => batch.delete(db.collection('device_tokens').doc(token)));
+        await batch.commit();
+    }
+    if (dead.length > 0) console.log(`Removed ${dead.length} dead device token(s).`);
+    return { sent, failed };
+}
+
 async function sendLostFoundBroadcast(itemId, data) {
     const title = data.title || 'New Item';
     const type = data.type || 'lost';
@@ -79,21 +119,16 @@ async function sendLostFoundBroadcast(itemId, data) {
         const allTokens = studentTokens(tokensSnapshot);
 
         if (allTokens.length > 0) {
-            await Promise.all(
-                chunk(allTokens, 500).map((tokenBatch) =>
-                    messaging.sendEachForMulticast({
-                        tokens: tokenBatch,
-                        notification: {
-                            title: notificationTitle,
-                            body: notificationBody,
-                        },
-                        data: payloadData,
-                        android: {
-                            notification: { channelId: 'high_importance_channel' },
-                        },
-                    }),
-                ),
-            );
+            await sendMulticast(allTokens, {
+                notification: {
+                    title: notificationTitle,
+                    body: notificationBody,
+                },
+                data: payloadData,
+                android: {
+                    notification: { channelId: 'high_importance_channel' },
+                },
+            });
         }
     } catch (error) {
         console.error('Error fetching tokens for broadcast:', error);
@@ -120,21 +155,16 @@ async function sendCollaborationBroadcast(collabId, collabInfo) {
         const allTokens = studentTokens(tokensSnapshot);
 
         if (allTokens.length > 0) {
-            await Promise.all(
-                chunk(allTokens, 500).map((tokenBatch) =>
-                    messaging.sendEachForMulticast({
-                        tokens: tokenBatch,
-                        notification: {
-                            title: notificationTitle,
-                            body: notificationBody,
-                        },
-                        data: payloadData,
-                        android: {
-                            notification: { channelId: 'high_importance_channel' },
-                        },
-                    }),
-                ),
-            );
+            await sendMulticast(allTokens, {
+                notification: {
+                    title: notificationTitle,
+                    body: notificationBody,
+                },
+                data: payloadData,
+                android: {
+                    notification: { channelId: 'high_importance_channel' },
+                },
+            });
         }
     } catch (error) {
         console.error('Error broadcasting collaboration:', error);
@@ -145,7 +175,7 @@ async function sendCollaborationBroadcast(collabId, collabInfo) {
  * Triggered when a Lost & Found listing is updated (e.g. approved by admin).
  */
 exports.onLostFoundListingUpdated = onDocumentUpdated(
-    'lost_found_items/{itemId}',
+    { document: 'lost_found_items/{itemId}', secrets: [AI_APPCHECK_DEBUG_TOKEN] },
     async (event) => {
         const beforeData = event.data.before ? event.data.before.data() : null;
         const afterData = event.data.after ? event.data.after.data() : null;
@@ -154,15 +184,29 @@ exports.onLostFoundListingUpdated = onDocumentUpdated(
         const beforeStatus = beforeData ? (beforeData.status || '').toLowerCase() : '';
         const afterStatus = (afterData.status || '').toLowerCase();
 
+        // Remember when the status last changed: the nightly cleanup removes
+        // posts that have been resolved or rejected for a while. Writing it
+        // re-runs this trigger, but with the status unchanged it does nothing.
+        if (beforeStatus !== afterStatus) {
+            await event.data.after.ref.update({ statusChangedAt: FieldValue.serverTimestamp() });
+        }
+
         // Approved by an admin: tell everyone. A post the owner puts back up
         // after marking it returned ('resolved') isn't news.
         const approved = (beforeStatus === 'pending' || beforeStatus === 'rejected')
             && afterStatus === 'active';
-        if (approved) {
+        // A post hidden after an edit and then approved was announced before.
+        if (approved && !(await takeHeldAfterEdit('lost_found', event.params.itemId))) {
             await sendLostFoundBroadcast(event.params.itemId, afterData);
         }
 
-        // Tell the poster when an admin approves or rejects their post.
+        // The owner edited their post: check it again.
+        if (beforeData && beforeStatus === afterStatus
+            && lostFoundContentChanged(beforeData, afterData)) {
+            await recheckEditedLostFound(event.data.after.ref, event.params.itemId, afterData);
+        }
+
+        // Tell the poster when their post is approved or rejected.
         const owner = afterData.ownerUid;
         if (owner && beforeStatus !== afterStatus) {
             const title = String(afterData.title || 'your item').slice(0, 80);
@@ -177,7 +221,7 @@ exports.onLostFoundListingUpdated = onDocumentUpdated(
                 await sendToUsers(
                     [owner],
                     'Your Lost & Found post was not approved',
-                    `"${title}" was not approved by an admin. You can edit or delete it in My posts.`,
+                    `"${title}" was not approved for the board. You can edit it to send it again, or delete it, in My posts.`,
                     'lost_found_mine',
                 );
             }
@@ -217,10 +261,8 @@ exports.onAdminNotificationCreated = onDocumentCreated(
             return null;
         }
 
-        const responses = await Promise.all(
-            chunk(tokens, 500).map(tokenBatch => messaging.sendEachForMulticast({
-                tokens: tokenBatch,
-                notification: { title, body },
+        const { sent, failed } = await sendMulticast(tokens, {
+            notification: { title, body },
                 data: {
                     type: 'announcement',
                     id: String(event.params.notificationId),
@@ -229,22 +271,11 @@ exports.onAdminNotificationCreated = onDocumentCreated(
                 android: {
                     notification: { channelId: 'high_importance_channel' },
                 },
-            })),
-        );
-        const failedTokens = [];
-        let tokenOffset = 0;
-        responses.forEach(response => {
-            response.responses.forEach((result, index) => {
-                if (!result.success) failedTokens.push(tokens[tokenOffset + index]);
-            });
-            tokenOffset += response.responses.length;
         });
-        if (failedTokens.length > 0) {
-            console.warn(
-                `Admin notification failed for ${failedTokens.length} device(s).`,
-            );
+        if (failed > 0) {
+            console.warn(`Admin notification failed for ${failed} device(s).`);
         }
-        console.log(`Admin notification sent to ${tokens.length - failedTokens.length} device(s).`);
+        console.log(`Admin notification sent to ${sent} device(s).`);
         return null;
     },
 );
@@ -253,7 +284,7 @@ exports.onAdminNotificationCreated = onDocumentCreated(
  * Triggered when a Collaboration is updated (e.g. approved by admin).
  */
 exports.onCollaborationUpdated = onDocumentUpdated(
-    'collaborations/{collabId}',
+    { document: 'collaborations/{collabId}', secrets: [AI_APPCHECK_DEBUG_TOKEN] },
     async (event) => {
         const beforeData = event.data.before ? event.data.before.data() : null;
         const afterData = event.data.after ? event.data.after.data() : null;
@@ -279,17 +310,33 @@ exports.onCollaborationUpdated = onDocumentUpdated(
 
         // The owner asked to put a closed post back on the board.
         if (beforeStatus === 'closed' && afterStatus === 'pending') {
-            await notifyAdmins(
+            await moderatePendingVenture(
+                event.data.after.ref, event.params.collabId, afterData.info,
                 'Ventures post wants back on the board',
-                `"${String(afterData.info.title || 'A post').slice(0, 80)}" by ${afterData.info.ownerName || 'a student'} is waiting for approval again.`,
-                'admin_collaboration_pending',
-                event.params.collabId,
             );
         }
 
-        // If status changed to open (approved). Not while deactivated.
-        if (beforeStatus !== 'open' && afterStatus === 'open' && !isOff) {
+        // If status changed to open (approved). Not while deactivated, and
+        // not again for a post that was hidden after an edit.
+        if (beforeStatus !== 'open' && afterStatus === 'open' && !isOff
+            && !(await takeHeldAfterEdit('ventures', event.params.collabId))) {
             await sendCollaborationBroadcast(event.params.collabId, afterData.info);
+        }
+
+        // Tell the owner when their post is rejected.
+        if (beforeStatus !== 'rejected' && afterStatus === 'rejected' && afterData.info.ownerUid) {
+            await sendToUsers(
+                [afterData.info.ownerUid],
+                'Your Ventures post was not approved',
+                `"${String(afterData.info.title || 'Your post').slice(0, 80)}" was not approved for the board.`,
+                'esociety_idea',
+            );
+        }
+
+        // The owner edited their post: check it again.
+        if (beforeData && beforeData.info && beforeStatus === afterStatus
+            && ventureContentChanged(beforeData.info, afterData.info)) {
+            await recheckEditedVenture(event.data.after.ref, event.params.collabId, afterData.info);
         }
         return null;
     }
@@ -539,15 +586,16 @@ exports.sendDailyEventReminders = onSchedule(
 
             if (allTokens.length === 0) return null;
 
-            const notificationPromises = eventsSnapshot.docs.map(async (doc) => {
+            // One event at a time, so two sends don't both try to delete
+            // the same dead tokens.
+            for (const doc of eventsSnapshot.docs) {
                 const eventData = doc.data();
                 const notificationTitle = 'Event Reminder: Only 1 Day Left!';
                 const notificationBody = `"${eventData.title}" is happening tomorrow at ${eventData.location}.`;
-                
+
                 await saveNotification(notificationTitle, notificationBody, 'event', doc.id);
 
-                const broadcastMessage = {
-                    tokens: allTokens,
+                await sendMulticast(allTokens, {
                     notification: {
                         title: notificationTitle,
                         body: notificationBody,
@@ -557,11 +605,9 @@ exports.sendDailyEventReminders = onSchedule(
                         id: String(doc.id),
                         click_action: 'FLUTTER_NOTIFICATION_CLICK',
                     },
-                };
-                return messaging.sendEachForMulticast(broadcastMessage);
-            });
-
-            await Promise.all(notificationPromises);
+                    android: { notification: { channelId: 'high_importance_channel' } },
+                });
+            }
         } catch (error) {
             console.error('Error sending daily event reminders:', error);
         }
@@ -673,37 +719,326 @@ exports.onAccountDeletionRequested = onDocumentCreated(
     }
 );
 
-// --- Admin alerts: new items waiting for approval ---------------------------
+// --- AI moderation of the approval queue ------------------------------------
+//
+// New Lost & Found and Ventures posts are read by Gemini (moderation.js).
+// Clear, genuine posts go live straight away; clear violations are
+// rejected (the student is told, admins get an alert so they can undo it);
+// everything else waits for an admin as before, with the AI's note. Live
+// posts are checked again when their owner edits them. The verdicts are in
+// moderation/{board}_{id}, readable by admins only.
+//
+// Settings (optional) in moderation_settings/config, all true by default:
+//   enabled      false turns AI moderation off: every post waits for admins
+//   autoApprove  false: never approve on its own, only flag
+//   autoReject   false: never reject on its own, only flag
 
-/** A student posted to Lost & Found: it waits for an admin's approval. */
+const MODERATION_DEFAULTS = { enabled: true, autoApprove: true, autoReject: true };
+
+async function moderationSettings() {
+    const settings = { ...MODERATION_DEFAULTS };
+    try {
+        const doc = await db.collection('moderation_settings').doc('config').get();
+        const data = doc.exists ? doc.data() : {};
+        for (const key of Object.keys(MODERATION_DEFAULTS)) {
+            if (typeof data[key] === 'boolean') settings[key] = data[key];
+        }
+    } catch (error) {
+        console.error('Could not read moderation settings:', error);
+    }
+    return settings;
+}
+
+function moderationRef(board, id) {
+    return db.collection('moderation').doc(`${board}_${id}`);
+}
+
+const MAX_MODERATION_IMAGES = 3;
+const MAX_MODERATION_IMAGE_BYTES = 4 * 1024 * 1024;
+
+/** Downloads up to three of a post's photos from this project's bucket. */
+async function postImages(urls) {
+    const bucket = getStorage().bucket();
+    const images = [];
+    for (const url of (Array.isArray(urls) ? urls : []).slice(0, MAX_MODERATION_IMAGES)) {
+        const file = storageFileFromUrl(bucket, url);
+        if (!file) continue;
+        try {
+            const [metadata] = await file.getMetadata();
+            if (Number(metadata.size) > MAX_MODERATION_IMAGE_BYTES) continue;
+            const [data] = await file.download();
+            const mimeType = String(metadata.contentType || '').startsWith('image/')
+                ? metadata.contentType
+                : 'image/jpeg';
+            images.push({ mimeType, data });
+        } catch (error) {
+            console.warn(`Could not load ${file.name} for moderation:`, error.message || error);
+        }
+    }
+    return images;
+}
+
+/**
+ * Runs AI moderation on one post and records the verdict. Returns
+ * { outcome, reason } where outcome is 'approve', 'reject', 'review' (an
+ * admin decides), 'off' (moderation turned off) or 'error' (the AI could
+ * not be reached: an admin decides).
+ */
+async function moderate(board, id, fields, images, extra = {}) {
+    const settings = await moderationSettings();
+    if (!settings.enabled) return { outcome: 'off', reason: '' };
+
+    let verdict = null;
+    let outcome;
+    let error = null;
+    try {
+        verdict = await judgePost(AI_APPCHECK_DEBUG_TOKEN.value(), board, fields, images);
+        outcome = decide(verdict, settings);
+    } catch (e) {
+        error = String(e.message || e).slice(0, 300);
+        outcome = 'error';
+        console.error(`AI moderation of ${board}/${id} failed:`, e);
+    }
+
+    await moderationRef(board, id).set({
+        board,
+        itemId: id,
+        outcome,
+        decision: verdict ? verdict.decision : null,
+        confidence: verdict ? verdict.confidence : null,
+        reason: verdict ? verdict.reason : '',
+        error,
+        model: MODERATION_MODEL,
+        checkedAt: FieldValue.serverTimestamp(),
+        ...extra,
+    }, { merge: true });
+
+    return { outcome, reason: verdict ? verdict.reason : '' };
+}
+
+/** The AI's note for an admin alert, when there is one. */
+function aiNote(result) {
+    if (result.outcome === 'review' && result.reason) return ` AI: ${result.reason}`;
+    if (result.outcome === 'error') return ' (AI check failed.)';
+    return '';
+}
+
+/**
+ * Changes a post's status only while it is still [from], so an admin who
+ * acted first wins. [field] is 'status' or 'info.status'.
+ */
+async function moveStatus(ref, field, from, to) {
+    return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) return false;
+        const current = String(snap.get(field) || '').toLowerCase();
+        if (current !== from) return false;
+        tx.update(ref, { [field]: to });
+        return true;
+    });
+}
+
+/**
+ * True once if the post was hidden for review after an edit: its approval
+ * then isn't announced to everyone again. Clears the mark.
+ */
+async function takeHeldAfterEdit(board, id) {
+    const ref = moderationRef(board, id);
+    const snap = await ref.get();
+    if (!snap.exists || snap.get('heldAfterEdit') !== true) return false;
+    await ref.update({ heldAfterEdit: false });
+    return true;
+}
+
+function lostFoundFields(item) {
+    return {
+        Type: item.type,
+        Category: item.category,
+        Title: item.title,
+        Description: item.description,
+        Location: item.location,
+        Date: item.date,
+    };
+}
+
+function lostFoundContentChanged(before, after) {
+    return ['type', 'category', 'title', 'description', 'location', 'date']
+        .some(key => String(before[key] || '') !== String(after[key] || ''))
+        || JSON.stringify(before.imageUrls || []) !== JSON.stringify(after.imageUrls || []);
+}
+
+function ventureFields(info) {
+    return {
+        Category: info.category,
+        Title: info.title,
+        Description: info.description,
+        'Roles wanted': info.requiredPosts,
+    };
+}
+
+function ventureContentChanged(before, after) {
+    return ['category', 'title', 'description']
+        .some(key => String(before[key] || '') !== String(after[key] || ''))
+        || JSON.stringify(before.requiredPosts || []) !== JSON.stringify(after.requiredPosts || []);
+}
+
+/**
+ * An owner edited their Lost & Found post. A rejected post is sent through
+ * moderation again (as the rejection message promises). A live post that
+ * now clearly breaks the rules is hidden until an admin approves it; one
+ * the AI is unsure about stays up and the admins get an alert.
+ */
+async function recheckEditedLostFound(ref, itemId, item) {
+    const status = String(item.status || '').toLowerCase();
+    const title = String(item.title || 'An item').slice(0, 80);
+
+    if (status === 'rejected') {
+        if (await moveStatus(ref, 'status', 'rejected', 'pending')) {
+            await moderatePendingLostFound(ref, itemId, item, 'Edited Lost & Found post to review');
+        }
+        return;
+    }
+    if (status !== 'active') return;
+
+    const result = await moderate(
+        'lost_found', itemId, lostFoundFields(item), await postImages(item.imageUrls),
+        { afterEdit: true },
+    );
+    if (result.outcome === 'reject'
+        && await moveStatus(ref, 'status', 'active', 'pending')) {
+        await moderationRef('lost_found', itemId).set({ heldAfterEdit: true }, { merge: true });
+        await notifyAdmins(
+            'Edited Lost & Found post hidden',
+            `"${title}" was edited and taken off the board for review. AI: ${result.reason}`,
+            'admin_lost_found_pending',
+            itemId,
+        );
+    } else if (result.outcome === 'review') {
+        await notifyAdmins(
+            'Edited Lost & Found post to check',
+            `"${title}" was edited and is still live.${aiNote(result)}`,
+            'admin_lost_found_pending',
+            itemId,
+        );
+    }
+}
+
+/** Same as recheckEditedLostFound, for a live Ventures post. */
+async function recheckEditedVenture(ref, collabId, info) {
+    if (String(info.status || '').toLowerCase() !== 'open' || info.adminDeactivated === true) return;
+    const title = String(info.title || 'A post').slice(0, 80);
+
+    const result = await moderate('ventures', collabId, ventureFields(info), [], { afterEdit: true });
+    if (result.outcome === 'reject'
+        && await moveStatus(ref, 'info.status', 'open', 'pending')) {
+        await moderationRef('ventures', collabId).set({ heldAfterEdit: true }, { merge: true });
+        await notifyAdmins(
+            'Edited Ventures post hidden',
+            `"${title}" was edited and taken off the board for review. AI: ${result.reason}`,
+            'admin_collaboration_pending',
+            collabId,
+        );
+    } else if (result.outcome === 'review') {
+        await notifyAdmins(
+            'Edited Ventures post to check',
+            `"${title}" was edited and is still live.${aiNote(result)}`,
+            'admin_collaboration_pending',
+            collabId,
+        );
+    }
+}
+
+/**
+ * Runs AI moderation on a Lost & Found post waiting for approval, then
+ * approves, rejects or alerts the admins with [alertTitle]. Going live or
+ * being rejected notifies the student (and, for approval, everyone) through
+ * onLostFoundListingUpdated.
+ */
+async function moderatePendingLostFound(ref, itemId, item, alertTitle) {
+    const title = String(item.title || 'An item').slice(0, 80);
+    const result = await moderate(
+        'lost_found', itemId, lostFoundFields(item), await postImages(item.imageUrls),
+        { afterEdit: false },
+    );
+
+    if (result.outcome === 'approve'
+        && await moveStatus(ref, 'status', 'pending', 'active')) {
+        return;
+    }
+    if (result.outcome === 'reject'
+        && await moveStatus(ref, 'status', 'pending', 'rejected')) {
+        await notifyAdmins(
+            'AI rejected a Lost & Found post',
+            `"${title}": ${result.reason} Approve it under Rejected if this was a mistake.`,
+            'admin_lost_found_pending',
+            itemId,
+        );
+        return;
+    }
+
+    await notifyAdmins(
+        alertTitle,
+        `"${title}" by ${item.ownerName || 'a student'} is waiting for approval.${aiNote(result)}`,
+        'admin_lost_found_pending',
+        itemId,
+    );
+}
+
+/** A student posted to Lost & Found: AI moderation, then admins if needed. */
 exports.onLostFoundItemCreated = onDocumentCreated(
-    'lost_found_items/{itemId}',
+    { document: 'lost_found_items/{itemId}', secrets: [AI_APPCHECK_DEBUG_TOKEN] },
     async (event) => {
         const item = event.data ? event.data.data() : null;
         if (!item || String(item.status || '').toLowerCase() !== 'pending') return null;
         const kind = String(item.type || '').toLowerCase() === 'found' ? 'Found' : 'Lost';
-        await notifyAdmins(
-            `New ${kind} item to review`,
-            `"${String(item.title || 'An item').slice(0, 80)}" by ${item.ownerName || 'a student'} is waiting for approval.`,
-            'admin_lost_found_pending',
-            event.params.itemId,
+        await moderatePendingLostFound(
+            event.data.ref, event.params.itemId, item, `New ${kind} item to review`,
         );
         return null;
     },
 );
 
-/** A student posted to Ventures: it waits for an admin's approval. */
+/**
+ * Runs AI moderation on a Ventures post waiting for approval (new, or put
+ * back on the board after being closed), then approves, rejects or alerts
+ * the admins with [alertTitle].
+ */
+async function moderatePendingVenture(ref, collabId, info, alertTitle) {
+    const title = String(info.title || 'A post').slice(0, 80);
+    const result = await moderate('ventures', collabId, ventureFields(info), [], { afterEdit: false });
+
+    if (result.outcome === 'approve'
+        && await moveStatus(ref, 'info.status', 'pending', 'open')) {
+        return; // onCollaborationUpdated announces it.
+    }
+    if (result.outcome === 'reject'
+        && await moveStatus(ref, 'info.status', 'pending', 'rejected')) {
+        await notifyAdmins(
+            'AI rejected a Ventures post',
+            `"${title}": ${result.reason} Change its status if this was a mistake.`,
+            'admin_collaboration_pending',
+            collabId,
+        );
+        return; // onCollaborationUpdated tells the student.
+    }
+
+    await notifyAdmins(
+        alertTitle,
+        `"${title}" by ${info.ownerName || 'a student'} is waiting for approval.${aiNote(result)}`,
+        'admin_collaboration_pending',
+        collabId,
+    );
+}
+
+/** A student posted to Ventures: AI moderation, then admins if needed. */
 exports.onCollaborationCreated = onDocumentCreated(
-    'collaborations/{collabId}',
+    { document: 'collaborations/{collabId}', secrets: [AI_APPCHECK_DEBUG_TOKEN] },
     async (event) => {
         const data = event.data ? event.data.data() : null;
         const info = data && data.info;
         if (!info || String(info.status || '').toLowerCase() !== 'pending') return null;
-        await notifyAdmins(
-            'New Ventures post to review',
-            `"${String(info.title || 'A post').slice(0, 80)}" by ${info.ownerName || 'a student'} is waiting for approval.`,
-            'admin_collaboration_pending',
-            event.params.collabId,
+        await moderatePendingVenture(
+            event.data.ref, event.params.collabId, info, 'New Ventures post to review',
         );
         return null;
     },
@@ -721,6 +1056,201 @@ exports.onEventSuggested = onDocumentCreated(
             'admin_event_pending',
             event.params.eventId,
         );
+        return null;
+    },
+);
+
+// --- Nightly cleanup --------------------------------------------------------
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How long things are kept before the nightly cleanup removes them. */
+const CLEANUP = {
+    // Events, jobs and news, counted from their expiry date. The grace
+    // period lets admins still see them marked EXPIRED for a few days.
+    expiredGraceDays: 7,
+    // Lost & Found posts marked returned/found by the owner, or rejected.
+    resolvedLostFoundDays: 30,
+    rejectedLostFoundDays: 30,
+    // Devices that haven't opened the app in this long (FCM treats tokens
+    // as stale after 270 days without use).
+    idleDeviceDays: 270,
+};
+
+/**
+ * Turns a Firebase Storage download URL (or gs:// link) into a file in this
+ * project's bucket. Returns null for links to anything else.
+ */
+function storageFileFromUrl(bucket, url) {
+    const value = typeof url === 'string' ? url.trim() : '';
+    if (!value) return null;
+    let bucketName = null;
+    let path = null;
+    try {
+        if (value.startsWith('gs://')) {
+            const rest = value.slice('gs://'.length);
+            const slash = rest.indexOf('/');
+            if (slash < 0) return null;
+            bucketName = rest.slice(0, slash);
+            path = rest.slice(slash + 1);
+        } else {
+            const parsed = new URL(value);
+            // https://firebasestorage.googleapis.com/v0/b/<bucket>/o/<path>
+            let match = parsed.pathname.match(/^\/v0\/b\/([^/]+)\/o\/(.+)$/);
+            if (match) {
+                bucketName = match[1];
+                path = decodeURIComponent(match[2]);
+            } else if (parsed.hostname === 'storage.googleapis.com') {
+                // https://storage.googleapis.com/<bucket>/<path>
+                match = parsed.pathname.match(/^\/([^/]+)\/(.+)$/);
+                if (!match) return null;
+                bucketName = match[1];
+                path = decodeURIComponent(match[2]);
+            } else {
+                return null;
+            }
+        }
+    } catch (_) {
+        return null;
+    }
+    if (bucketName !== bucket.name || !path) return null;
+    return bucket.file(path);
+}
+
+async function deleteStorageUrl(bucket, url) {
+    const file = storageFileFromUrl(bucket, url);
+    if (!file) return;
+    try {
+        await file.delete({ ignoreNotFound: true });
+    } catch (error) {
+        console.warn(`Could not delete ${file.name}:`, error.message || error);
+    }
+}
+
+function millis(value) {
+    return value && typeof value.toMillis === 'function' ? value.toMillis() : null;
+}
+
+/**
+ * Deletes events, jobs or news whose expiry date passed more than the grace
+ * period ago, with their image. Items without an expiry date are kept.
+ * Events with no expiry date fall back to their event date.
+ */
+async function cleanUpExpired(bucket, collection, imageField, cutoff) {
+    const byId = new Map();
+    const expired = await db.collection(collection).where('expiryDate', '<', cutoff).get();
+    expired.docs.forEach(doc => byId.set(doc.id, doc));
+    if (collection === 'events') {
+        const past = await db.collection(collection).where('eventDate', '<', cutoff).get();
+        past.docs
+            .filter(doc => millis(doc.data().expiryDate) === null)
+            .forEach(doc => byId.set(doc.id, doc));
+    }
+    for (const doc of byId.values()) {
+        await doc.ref.delete();
+        await deleteStorageUrl(bucket, doc.data()[imageField]);
+    }
+    return byId.size;
+}
+
+/**
+ * Deletes Lost & Found posts that have been resolved or rejected for a
+ * while, with their photos and any reports about them. Posts from before
+ * statusChangedAt existed get it stamped now, so they go a cycle later.
+ */
+async function cleanUpLostFound(bucket, nowMs) {
+    const limits = {
+        resolved: CLEANUP.resolvedLostFoundDays,
+        rejected: CLEANUP.rejectedLostFoundDays,
+    };
+    let removed = 0;
+    for (const [status, days] of Object.entries(limits)) {
+        const cutoffMs = nowMs - days * DAY_MS;
+        const snap = await db.collection('lost_found_items').where('status', '==', status).get();
+        for (const doc of snap.docs) {
+            const changedAt = millis(doc.data().statusChangedAt);
+            if (changedAt === null) {
+                await doc.ref.update({ statusChangedAt: FieldValue.serverTimestamp() });
+                continue;
+            }
+            if (changedAt > cutoffMs) continue;
+
+            await bucket.deleteFiles({ prefix: `lost_found/${doc.id}/` });
+            for (const url of doc.data().imageUrls || []) {
+                await deleteStorageUrl(bucket, url);
+            }
+            const reports = await db.collection('lost_found_reports').where('itemId', '==', doc.id).get();
+            await Promise.all(reports.docs.map(report => report.ref.delete()));
+            await doc.ref.delete();
+            removed++;
+        }
+    }
+    return removed;
+}
+
+/**
+ * Deletes device tokens from devices that haven't opened the app in a long
+ * time. The app rewrites createdAt on every launch, so it is a last-seen
+ * time. Dead tokens are also removed whenever a send reports them.
+ */
+async function cleanUpIdleDevices(cutoff) {
+    const snap = await db.collection('device_tokens').where('createdAt', '<', cutoff).get();
+    for (const group of chunk(snap.docs, 500)) {
+        const batch = db.batch();
+        group.forEach(doc => batch.delete(doc.ref));
+        await batch.commit();
+    }
+    return snap.size;
+}
+
+/**
+ * Every night at 3 AM (Pakistan time): removes expired events, jobs and
+ * news with their images, old resolved or rejected Lost & Found posts with
+ * their photos and reports, and device tokens unused for months. Each step
+ * runs on its own, so one failing doesn't stop the rest.
+ */
+exports.nightlyCleanup = onSchedule(
+    {
+        schedule: '0 3 * * *',
+        timeZone: 'Asia/Karachi',
+        timeoutSeconds: 540,
+    },
+    async () => {
+        const nowMs = Date.now();
+        const bucket = getStorage().bucket();
+        const expiredCutoff = Timestamp.fromMillis(nowMs - CLEANUP.expiredGraceDays * DAY_MS);
+
+        const steps = {
+            events: () => cleanUpExpired(bucket, 'events', 'imageUrl', expiredCutoff),
+            jobs: () => cleanUpExpired(bucket, 'jobs', 'image', expiredCutoff),
+            news: () => cleanUpExpired(bucket, 'news', 'image', expiredCutoff),
+            lostFound: () => cleanUpLostFound(bucket, nowMs),
+            idleDevices: () => cleanUpIdleDevices(
+                Timestamp.fromMillis(nowMs - CLEANUP.idleDeviceDays * DAY_MS),
+            ),
+        };
+
+        const summary = {};
+        const failures = [];
+        for (const [name, run] of Object.entries(steps)) {
+            try {
+                summary[name] = await run();
+            } catch (error) {
+                summary[name] = 'failed';
+                failures.push(`${name}: ${String(error.message || error).slice(0, 60)}`);
+                console.error(`Nightly cleanup step ${name} failed:`, error);
+            }
+        }
+        console.log('Nightly cleanup removed:', JSON.stringify(summary));
+
+        if (failures.length > 0) {
+            await notifyAdmins(
+                'Nightly cleanup had a problem',
+                `Some cleanup steps failed (${failures.join('; ')}). Check the function logs.`,
+                'admin_cleanup_failed',
+                null,
+            ).catch(error => console.error('Could not alert admins:', error));
+        }
         return null;
     },
 );

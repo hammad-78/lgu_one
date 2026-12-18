@@ -7,6 +7,7 @@ import '../Lost_Found/lost_found_item.dart';
 import '../Lost_Found/lost_found_service.dart';
 import '../utils/app_cached_image.dart';
 import '../utils/web_layout.dart';
+import 'ai_verdict_note.dart';
 
 class AdminLostFound extends StatefulWidget {
   const AdminLostFound({super.key});
@@ -318,6 +319,7 @@ class _AdminLostFoundState extends State<AdminLostFound> {
                 ),
               ],
             ),
+            AiVerdictNote(board: 'lost_found', itemId: docId),
             Divider(
               height: 20,
               color: theme.dividerColor.withValues(alpha: 0.5),
