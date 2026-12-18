@@ -1566,6 +1566,31 @@ async function cleanUpLostFound(bucket, nowMs) {
 }
 
 /**
+ * Deletes AI moderation verdicts whose post no longer exists (deleted by
+ * its owner, an admin, account deletion or this cleanup).
+ */
+async function cleanUpOrphanVerdicts() {
+    const collections = { lost_found: 'lost_found_items', ventures: 'collaborations' };
+    const verdicts = await db.collection('moderation').get();
+    let removed = 0;
+    for (const group of chunk(verdicts.docs, 100)) {
+        const posts = await db.getAll(...group.map(doc => {
+            const data = doc.data();
+            return db.collection(collections[data.board] || 'lost_found_items').doc(String(data.itemId || '-'));
+        }));
+        const batch = db.batch();
+        group.forEach((doc, index) => {
+            if (!posts[index].exists) {
+                batch.delete(doc.ref);
+                removed++;
+            }
+        });
+        await batch.commit();
+    }
+    return removed;
+}
+
+/**
  * Deletes device tokens from devices that haven't opened the app in a long
  * time. The app rewrites createdAt on every launch, so it is a last-seen
  * time. Dead tokens are also removed whenever a send reports them.
@@ -1602,6 +1627,7 @@ exports.nightlyCleanup = onSchedule(
             jobs: () => cleanUpExpired(bucket, 'jobs', 'image', expiredCutoff),
             news: () => cleanUpExpired(bucket, 'news', 'image', expiredCutoff),
             lostFound: () => cleanUpLostFound(bucket, nowMs),
+            moderationVerdicts: () => cleanUpOrphanVerdicts(),
             idleDevices: () => cleanUpIdleDevices(
                 Timestamp.fromMillis(nowMs - CLEANUP.idleDeviceDays * DAY_MS),
             ),

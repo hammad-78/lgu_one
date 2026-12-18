@@ -1,6 +1,6 @@
 # Privacy Policy for LGU Connect
 
-**Last updated:** November 28, 2026
+**Last updated:** December 18, 2026
 
 This Privacy Policy explains how LGU-Connect team collects, uses, shares, and protects information when you use the LGU Connect mobile application (the "App").
 
@@ -61,7 +61,7 @@ Some App content is designed to be shared with other users. Once a lost-and-foun
 We share information:
 
 - **With Google Firebase:** We use Firebase Authentication (including Google Sign-In), Cloud Firestore, Firebase Storage, Firebase Cloud Messaging, and server-side Firebase Cloud Functions to sign in students and administrators, store profiles, content and images, deliver notifications, and operate the App.
-- **With Google Gemini (AI):** Administrators can import a shared post (its text and images) to fill in news or job details automatically. That content is sent to Google's Gemini API through Firebase AI Logic for processing, and Firebase App Check is used to confirm requests come from the genuine App. This feature is only available to administrators; student submissions are not sent to Gemini. Google processes this content under its own terms and privacy policy.
+- **With Google Gemini (AI):** We use Google's Gemini API, through Firebase AI Logic, for three things. (1) **Automated moderation:** when you submit or edit a lost-and-found post, its text (type, category, title, description, location and date) and up to three of its photographs are sent to Gemini, which checks them against the App's posting rules; collaboration (Ventures) posts are checked the same way using their category, title, description and required roles. Your name, email address, WhatsApp number and account identifier are not sent. Based on the result, a clearly acceptable post may be published automatically, a clearly rule-breaking post may be rejected automatically (you are notified and can edit it to submit it again), and anything uncertain is left for an administrator to decide. Administrators can see the automated result and its short reason, and can reverse any automated decision. (2) **News summaries:** the text of news published by administrators is summarised by Gemini for notifications. (3) **Administrator import:** administrators can import a shared post (its text and images) to fill in news or job details automatically. Firebase App Check is used to confirm requests come from the genuine App or its servers. Google processes this content under its own terms and privacy policy.
 - **With notification providers:** Device tokens and notification content are processed by Firebase Cloud Messaging so messages can be delivered to registered devices. Notifications are broadcast generally rather than targeted based on a personal profile, except where the relevant service behavior requires a token.
 - **With WhatsApp:** If you tap a WhatsApp contact action, the selected phone number and message are passed to WhatsApp or its `wa.me` service. WhatsApp processes that information under its own privacy policy.
 - **With service providers and authorities:** We may use hosting, storage, security, support, or legal service providers, and may disclose information when required by law, to protect users, or to investigate fraud, abuse, or security incidents.
@@ -87,6 +87,8 @@ We retain information for as long as needed to provide the service, moderate and
 The current notification history is limited by the backend to the most recent 20 notification records. Notification read-state stored on your device can be removed through the App's available clear/reset action or by clearing the App's local data in device settings.
 
 Your student profile is kept while your account exists. Optional profile details are removed as soon as you clear them and save, and your own profile photo is deleted from storage when you remove it. Reports are deleted when an administrator dismisses them.
+
+Some content is removed automatically: lost-and-found posts that have been marked returned or were not approved are deleted, with their photographs and any reports about them, about 30 days after that status change; events, jobs and news are deleted about 7 days after their expiry date; and device notification tokens are deleted when they stop working or have not been used for about 270 days. The automated moderation result for a post (its decision and short reason) is kept while the post exists and deleted within about a day after the post is deleted.
 
 Public submissions may remain available until they are removed by the submitter where the feature allows it, by an administrator, or after a deletion request is reviewed. Backups, logs, and copies maintained by Firebase or other providers may persist for a limited period after deletion under their retention and backup processes.
 
