@@ -14,9 +14,11 @@ import {
   doc,
   getDoc,
   getDocs,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 
 let env;
@@ -194,5 +196,184 @@ describe('role docs', () => {
     await assertFails(setDoc(doc(as.student(), 'admins', STUDENT), { isAdmin: true }));
     await assertFails(setDoc(doc(as.society(), 'admins', SOCIETY), { isAdmin: true }));
     await assertFails(setDoc(doc(as.student(), 'esociety_members', STUDENT), { name: 'me' }));
+  });
+});
+
+describe('timetable reminders', () => {
+  const lesson = (uid, extra = {}) => ({
+    userId: uid,
+    subject: 'Data Structures',
+    room: 'Room 204',
+    teacher: '',
+    weekday: 1,
+    startMinutes: 510,
+    endMinutes: 590,
+    offsets: [5, 15],
+    enabled: true,
+    remindAt: [505, 495],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...extra,
+  });
+  const mine = (db) => doc(db, 'timetable_reminders', 'mine');
+  const change = (extra) => ({ updatedAt: serverTimestamp(), ...extra });
+
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(mine(ctx.firestore()), lesson(STUDENT));
+    });
+  });
+
+  test('student adds, lists, changes and deletes their own class', async () => {
+    const db = as.student();
+    await assertSucceeds(addDoc(collection(db, 'timetable_reminders'), lesson(STUDENT)));
+    await assertSucceeds(
+      getDocs(query(collection(db, 'timetable_reminders'), where('userId', '==', STUDENT))),
+    );
+    await assertSucceeds(updateDoc(mine(db), change({ enabled: false, remindAt: [] })));
+    await assertSucceeds(updateDoc(mine(db), change({ endMinutes: null, subject: 'DSA' })));
+    await assertSucceeds(deleteDoc(mine(db)));
+  });
+  test('limits are allowed: no subject or end time, 5 reminders, 24 hours, end of the week', async () => {
+    await assertSucceeds(
+      addDoc(
+        collection(as.student(), 'timetable_reminders'),
+        lesson(STUDENT, {
+          subject: '',
+          weekday: 7,
+          startMinutes: 1439,
+          endMinutes: null,
+          offsets: [0, 5, 10, 60, 1440],
+          remindAt: [10079, 10074, 10069, 10019, 8639],
+        }),
+      ),
+    );
+  });
+  test('a class can ring as an alarm, and those can be listed', async () => {
+    const db = as.student();
+    const classes = collection(db, 'timetable_reminders');
+    await assertSucceeds(addDoc(classes, lesson(STUDENT, { alarm: true, remindAt: [] })));
+    await assertSucceeds(addDoc(classes, lesson(STUDENT, { alarm: false })));
+    await assertSucceeds(updateDoc(mine(db), change({ alarm: true, remindAt: [] })));
+    await assertSucceeds(
+      getDocs(query(classes, where('userId', '==', STUDENT), where('alarm', '==', true))),
+    );
+  });
+  test('nobody else can read, change, take over or delete it', async () => {
+    const db = as.otherStudent();
+    await assertFails(getDoc(mine(db)));
+    await assertFails(getDocs(collection(db, 'timetable_reminders')));
+    await assertFails(updateDoc(mine(db), change({ subject: 'Hacked' })));
+    await assertFails(updateDoc(mine(db), change({ userId: OTHER_STUDENT })));
+    await assertFails(setDoc(mine(db), lesson(OTHER_STUDENT)));
+    await assertFails(deleteDoc(mine(db)));
+    await assertFails(getDoc(mine(as.anon())));
+    await assertFails(getDoc(mine(as.admin())));
+  });
+  test('cannot create for, or hand over to, someone else', async () => {
+    await assertFails(addDoc(collection(as.student(), 'timetable_reminders'), lesson(OTHER_STUDENT)));
+    await assertFails(updateDoc(mine(as.student()), change({ userId: OTHER_STUDENT })));
+  });
+  test('only a verified LGU student can create or update', async () => {
+    const outsider = env.authenticatedContext(STUDENT, { email: 'x@gmail.com', email_verified: true }).firestore();
+    const unverified = env.authenticatedContext(STUDENT, { email: 's1@lgu.edu.pk', email_verified: false }).firestore();
+    for (const db of [outsider, unverified, as.anon()]) {
+      await assertFails(addDoc(collection(db, 'timetable_reminders'), lesson(STUDENT)));
+      await assertFails(updateDoc(mine(db), change({ subject: 'No' })));
+    }
+  });
+
+  const invalid = {
+    'an extra field': { admin: true },
+    'a long subject': { subject: 'x'.repeat(81) },
+    'a long room': { room: 'x'.repeat(41) },
+    'a long teacher': { teacher: 'x'.repeat(81) },
+    'a room that is not text': { room: 204 },
+    'weekday 0': { weekday: 0 },
+    'weekday 8': { weekday: 8 },
+    'a fractional weekday': { weekday: 1.5 },
+    'a negative start': { startMinutes: -1 },
+    'a start past midnight': { startMinutes: 1440, endMinutes: null },
+    'an end before the start': { endMinutes: 500 },
+    'enabled that is not a bool': { enabled: 'yes' },
+    '6 reminders': { offsets: [0, 1, 2, 3, 4, 5], remindAt: [510, 509, 508, 507, 506, 505] },
+    'an offset over 24 hours': { offsets: [1441], remindAt: [9149] },
+    'a negative offset': { offsets: [-5], remindAt: [515] },
+    'an offset that is not a number': { offsets: ['5'], remindAt: [505] },
+    'remindAt past the week': { offsets: [5], remindAt: [10080] },
+    'more remindAt values than offsets': { offsets: [5], remindAt: [505, 506] },
+    'remindAt while off': { enabled: false },
+    'alarm that is not a bool': { alarm: 'yes' },
+    'remindAt for an alarm': { alarm: true },
+    'a made-up updatedAt': { updatedAt: new Date(0) },
+  };
+  for (const [what, extra] of Object.entries(invalid)) {
+    test(`rejects ${what}`, async () => {
+      await assertFails(addDoc(collection(as.student(), 'timetable_reminders'), lesson(STUDENT, extra)));
+      await assertFails(updateDoc(mine(as.student()), change(extra)));
+    });
+  }
+  test('rejects a missing field and a changed createdAt', async () => {
+    const { room, ...noRoom } = lesson(STUDENT);
+    await assertFails(addDoc(collection(as.student(), 'timetable_reminders'), noRoom));
+    await assertFails(updateDoc(mine(as.student()), change({ createdAt: serverTimestamp() })));
+  });
+  test('the sender\'s bookkeeping is server-only', async () => {
+    for (const db of [as.student(), as.admin()]) {
+      await assertFails(getDoc(doc(db, 'function_state', 'timetable_reminders')));
+      await assertFails(setDoc(doc(db, 'function_state', 'timetable_reminders'), { lastMinute: 0 }));
+    }
+  });
+});
+
+describe('device tokens', () => {
+  const merge = { merge: true };
+  const token = (db, id = 'phone') => doc(db, 'device_tokens', id);
+  // What NotificationService writes at launch and on a token refresh.
+  const launch = (uid) => ({
+    token: 'phone',
+    platform: 'android',
+    createdAt: serverTimestamp(),
+    ...(uid ? { userId: uid } : {}),
+  });
+  const seed = (userId) =>
+    env.withSecurityRulesDisabled((ctx) =>
+      setDoc(token(ctx.firestore()), { token: 'phone', platform: 'android', userId }),
+    );
+
+  test('signed-out device registers, and refreshes before the session is back', async () => {
+    await assertSucceeds(setDoc(token(as.anon(), 'new'), launch(), merge));
+    await seed(STUDENT);
+    await assertSucceeds(setDoc(token(as.anon()), launch(), merge));
+  });
+  test('device links to the signed-in account, also after someone else used it', async () => {
+    await assertSucceeds(setDoc(token(as.student(), 'new'), launch(STUDENT), merge));
+    await seed(OTHER_STUDENT);
+    await assertSucceeds(setDoc(token(as.student()), launch(STUDENT), merge));
+  });
+  test('sign-out unlinks it', async () => {
+    await seed(STUDENT);
+    await assertSucceeds(
+      setDoc(token(as.student()), { token: 'phone', platform: 'android', userId: null }, merge),
+    );
+  });
+  test('portal links and unlinks admin and society phones', async () => {
+    for (const [db, uid] of [[as.admin(), ADMIN], [as.society(), SOCIETY]]) {
+      await assertSucceeds(setDoc(token(db, uid), { ...launch(uid), app: 'portal' }, merge));
+      await assertSucceeds(setDoc(token(db, uid), { userId: null }, merge));
+    }
+  });
+  test('cannot link a device to someone else', async () => {
+    for (const db of [as.student(), as.anon()]) {
+      await assertFails(setDoc(token(db, 'new'), launch(OTHER_STUDENT), merge));
+    }
+    await seed(STUDENT);
+    await assertFails(setDoc(token(as.student()), launch(OTHER_STUDENT), merge));
+    await assertFails(setDoc(token(as.anon()), launch(OTHER_STUDENT), merge));
+  });
+  test('cannot read or delete tokens', async () => {
+    await seed(STUDENT);
+    await assertFails(getDoc(token(as.student())));
+    await assertFails(deleteDoc(token(as.student())));
   });
 });

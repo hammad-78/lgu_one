@@ -9,6 +9,7 @@ import 'package:lgu_one/auth/google_client.dart';
 import 'package:lgu_one/auth/lgu_email_gate.dart';
 import 'package:lgu_one/notification/notification_service.dart';
 import 'package:lgu_one/utils/pakistani_phone_formatter.dart';
+import 'package:lgu_one/timetable/subject_history.dart';
 
 /// Thrown with a message that is safe to show to the user.
 class StudentAuthException implements Exception {
@@ -229,6 +230,7 @@ class StudentAuthService {
     await _db.collection('account_deletion_requests').doc(student.uid).set({
       'requestedAt': FieldValue.serverTimestamp(),
     });
+    await SubjectHistory.clear(student.uid);
     await signOut();
   }
 

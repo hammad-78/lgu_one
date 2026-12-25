@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:lgu_one/auth/splash_screen.dart';
+import 'package:lgu_one/timetable/alarm_screen.dart';
+import 'package:lgu_one/timetable/class_alarms.dart';
 import 'theme.dart';
 import 'firebase_options.dart';
 
@@ -18,17 +20,21 @@ void main() async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
 
-  runApp(const MyApp());
+  // Before anything that needs the internet, so an alarm can be answered.
+  runApp(MyApp(alarm: await ClassAlarms.launchAlarm()));
 }
 
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp();
-  // print(message.notification!.title.toString());
+
 }
 
 class MyApp extends StatefulWidget {
-  const MyApp({super.key});
+  /// The class alarm that opened the app, if one is ringing.
+  final ClassAlarm? alarm;
+
+  const MyApp({super.key, this.alarm});
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -36,6 +42,7 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> {
   final ThemeController _themeController = ThemeController();
+  late ClassAlarm? _alarm = widget.alarm;
 
   @override
   void initState() {
@@ -62,7 +69,12 @@ class _MyAppState extends State<MyApp> {
             theme: AppTheme.lightTheme,
             darkTheme: AppTheme.darkTheme,
             themeMode: _themeController.themeMode,
-            home: const SplashScreen(),
+            home: _alarm == null
+                ? const SplashScreen()
+                : AlarmScreen(
+                    alarm: _alarm!,
+                    onDone: () => setState(() => _alarm = null),
+                  ),
           );
         },
       ),

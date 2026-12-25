@@ -3,6 +3,7 @@ import 'package:lgu_one/Lost_Found/listing_screen.dart';
 import 'package:lgu_one/auth/lgu_email_gate.dart';
 import 'package:lgu_one/gpa/gpa_calculator_screen.dart';
 import 'package:lgu_one/student_portal_screen.dart';
+import 'package:lgu_one/timetable/timetable_screen.dart';
 
 class DashboardGrid extends StatefulWidget {
   /// When true (wide web layout) tiles share the row equally instead of
@@ -20,15 +21,15 @@ class _DashboardGridState extends State<DashboardGrid> {
   Widget build(BuildContext context) {
     final items = [
       GridItem(
-        title: "LGU Student Portal",
-        icon: Icons.account_balance,
-        imageAsset: "assets/images/lahore_garrison_university_logo.png",
-        onTap: () {
+        title: "Timetable Reminders",
+        icon: Icons.alarm,
+        imageAsset: "assets/images/alarm_clock.png",
+        onTap: () async {
+          if (!await LguEmailGate.ensureVerified(context)) return;
+          if (!context.mounted) return;
           Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (context) => const StudentPortalScreen(),
-            ),
+            MaterialPageRoute(builder: (context) => const TimetableScreen()),
           );
         },
       ),
@@ -42,6 +43,19 @@ class _DashboardGridState extends State<DashboardGrid> {
           Navigator.push(
             context,
             MaterialPageRoute(builder: (context) => const ListingsScreen()),
+          );
+        },
+      ),
+      GridItem(
+        title: "LGU Student Portal",
+        icon: Icons.account_balance,
+        imageAsset: "assets/images/lahore_garrison_university_logo.png",
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => const StudentPortalScreen(),
+            ),
           );
         },
       ),
@@ -72,7 +86,7 @@ class _DashboardGridState extends State<DashboardGrid> {
                 imageAsset: items[i].imageAsset,
                 onTap: items[i].onTap,
                 width: double.infinity,
-                height: 150,
+                height: 160,
               ),
             ),
           ],

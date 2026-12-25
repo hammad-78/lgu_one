@@ -16,9 +16,14 @@ import 'package:lgu_one/Lost_Found/listing_screen.dart';
 import 'package:lgu_one/jobs/jobs_board_screen.dart';
 import 'package:lgu_one/news_section/news_detail_screen.dart';
 import 'package:lgu_one/news_section/news_model.dart';
+import 'package:lgu_one/timetable/alarm_screen.dart';
+import 'package:lgu_one/timetable/class_alarms.dart';
+import 'package:lgu_one/timetable/timetable_screen.dart';
 
 @pragma('vm:entry-point')
-void notificationTapBackground(NotificationResponse notificationResponse) {}
+void notificationTapBackground(NotificationResponse notificationResponse) {
+  ClassAlarms.onAction(notificationResponse);
+}
 
 class NotificationService {
   static const _esocietyIdeaType = 'esociety_idea';
@@ -29,6 +34,8 @@ class NotificationService {
 
   FirebaseMessaging messaging = FirebaseMessaging.instance;
   bool _isRequestingPermission = false;
+  static bool _launchChecked = false;
+  static final Set<int> _openAlarms = {};
 
   static final FlutterLocalNotificationsPlugin
   _flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
@@ -104,6 +111,7 @@ class NotificationService {
       ),
     );
 
+    ClassAlarms.start();
     debugPrint("Local notifications initialized");
   }
 
@@ -249,8 +257,8 @@ class NotificationService {
     });
   }
 
-  /// Opens the screen a notification is about. Lost & Found and Ventures
-  /// need a signed-in student, so those ask for sign-in first.
+  /// Opens the screen a notification is about. Lost & Found, Ventures and the
+  /// timetable need a signed-in student, so those ask for sign-in first.
   static Future<void> _openForType(
     BuildContext context,
     String? type, [
@@ -274,6 +282,7 @@ class NotificationService {
       // Approval or rejection of the student's own post.
       'lost_found_mine' => (const ListingsScreen(showMine: true), true),
       'jobs' => (const JobsBoardScreen(), false),
+      'timetable' => (const TimetableScreen(), true),
       _ => (null, false),
     };
     if (screen == null) return;
@@ -323,7 +332,29 @@ class NotificationService {
 
   /// A local notification's payload: JSON with type and id, or (older
   /// notifications) just the type.
-  Future<void> handleMessageByPayload(BuildContext context, String? payload) {
+  Future<void> handleMessageByPayload(
+    BuildContext context,
+    String? payload,
+  ) async {
+    final alarm = ClassAlarm.fromPayload(payload);
+    if (alarm != null) {
+      // Tapping a ringing notification again.
+      if (!_openAlarms.add(alarm.id)) return;
+      final navigator = Navigator.of(context);
+      late final PageRoute<void> route;
+      route = PageRouteBuilder<void>(
+        pageBuilder: (_, _, _) => AlarmScreen(
+          alarm: alarm,
+          // Not pop: a second alarm may be on top.
+          onDone: () {
+            if (route.isActive) navigator.removeRoute(route);
+          },
+        ),
+      );
+      await navigator.push(route);
+      _openAlarms.remove(alarm.id);
+      return;
+    }
     String? type = payload;
     String? id;
     try {
@@ -349,6 +380,22 @@ class NotificationService {
           handleMessage(context, initialMessage);
         }
       });
+    }
+
+    // Also terminated: a notification shown while the app was open, tapped
+    // after it was closed. Android keeps reporting it, so check once.
+    if (!kIsWeb && !_launchChecked) {
+      _launchChecked = true;
+      final launch = await _flutterLocalNotificationsPlugin
+          .getNotificationAppLaunchDetails();
+      if (launch != null &&
+          launch.didNotificationLaunchApp &&
+          // main() shows a ringing alarm before the app starts.
+          ClassAlarm.fromPayload(launch.notificationResponse?.payload) ==
+              null &&
+          context.mounted) {
+        handleMessageByPayload(context, launch.notificationResponse?.payload);
+      }
     }
 
     // background state

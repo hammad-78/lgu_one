@@ -8,6 +8,7 @@ const { getStorage } = require("firebase-admin/storage");
 const { defineSecret } = require("firebase-functions/params");
 const { judgePost, decide, MODEL: MODERATION_MODEL } = require("./moderation");
 const { generateJson } = require("./firebase_ai");
+const { minutesToProcess, runTimetableReminders } = require("./timetable");
 
 /** LGU Portal's App Check debug token for Firebase AI in lgu-one-ai (see moderation.js). */
 const AI_APPCHECK_DEBUG_TOKEN = defineSecret("AI_APPCHECK_DEBUG_TOKEN");
@@ -367,8 +368,9 @@ function sameTime(a, b) {
 /**
  * Sends a personal push to every device signed in as one of [uids]. Not
  * saved to the public notifications collection. Dead tokens are removed.
+ * [android] adds FCM Android options such as priority and ttl.
  */
-async function sendToUsers(uids, title, body, type, id) {
+async function sendToUsers(uids, title, body, type, id, android = {}) {
     const ids = [...new Set(uids.filter(Boolean))];
     if (ids.length === 0) return;
 
@@ -393,7 +395,7 @@ async function sendToUsers(uids, title, body, type, id) {
                 ...(id ? { id: String(id) } : {}),
                 click_action: 'FLUTTER_NOTIFICATION_CLICK',
             },
-            android: { notification: { channelId: 'high_importance_channel' } },
+            android: { ...android, notification: { channelId: 'high_importance_channel' } },
         });
         response.responses.forEach((result, index) => {
             const code = result.error && result.error.code;
@@ -615,6 +617,44 @@ exports.sendDailyEventReminders = onSchedule(
 
         return null;
     }
+);
+
+/**
+ * Every minute: sends the class reminders that are due (see timetable.js).
+ * Personal, so never saved to the public notifications collection.
+ *
+ * function_state/timetable_reminders remembers the last minute handled. No
+ * security rule covers it, so clients can't read or write it.
+ */
+exports.sendTimetableReminders = onSchedule(
+    {
+        schedule: '* * * * *',
+        timeZone: 'Asia/Karachi',
+        maxInstances: 1,
+    },
+    async () => {
+        const { sent, failed } = await runTimetableReminders({
+            nowMs: Date.now(),
+            claimMinutes: (now) => db.runTransaction(async (tx) => {
+                const cursor = db.collection('function_state').doc('timetable_reminders');
+                const minutes = minutesToProcess((await tx.get(cursor)).get('lastMinute'), now);
+                if (minutes.length > 0) tx.set(cursor, { lastMinute: now });
+                return minutes;
+            }),
+            findClasses: async (weekMinutes) => {
+                const snap = await db.collection('timetable_reminders')
+                    .where('remindAt', 'array-contains-any', weekMinutes)
+                    .get();
+                return snap.docs.map(doc => ({ id: doc.id, data: doc.data() }));
+            },
+            send: (userId, title, body, android) =>
+                sendToUsers([userId], title, body, 'timetable', null, android),
+        });
+        if (sent + failed > 0) {
+            console.log(`Class reminders: ${sent} sent, ${failed} failed.`);
+        }
+        return null;
+    },
 );
 
 /**

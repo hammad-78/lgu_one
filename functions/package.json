@@ -2,6 +2,9 @@
   "name": "functions",
   "description": "Cloud Functions for LGU Connect",
   "main": "index.js",
+  "scripts": {
+    "test": "node --test"
+  },
   "dependencies": {
     "firebase-admin": "^14.3.0",
     "firebase-functions": "^7.3.2"

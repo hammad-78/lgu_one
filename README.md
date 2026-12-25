@@ -1,6 +1,6 @@
 # LGU Connect (`lgu_one`)
 
-An unofficial app for students of **Lahore Garrison University (LGU)**, providing small everyday facilities in one place. LGU Connect brings together student utilities: events, societies, news, jobs and internships, a lost and found board, student collaboration, a GPA/CGPA calculator, and push notifications.
+An unofficial app for students of **Lahore Garrison University (LGU)**, providing small everyday facilities in one place. LGU Connect brings together student utilities: events, societies, news, jobs and internships, a lost and found board, student collaboration, a GPA/CGPA calculator, timetable reminders, and push notifications.
 
 Built with **Flutter** and **Firebase**.
 
@@ -54,6 +54,12 @@ These features ask for a student email (`student@lgu.edu.pk`) before opening.
   - Post collaboration requests and join others' posts.
   - Uses the same secret-key ownership model as Lost and Found.
 
+- **Timetable reminders**
+  - Add weekly classes by day, with a start time and an optional subject, end time, room and teacher. Overlapping classes are flagged but allowed.
+  - Up to five reminders per class, from the start of class to 24 hours before. The default is 5 minutes before.
+  - Each class reminds with a notification or a ringing alarm with Snooze and Dismiss. Alarms are set on the phone (Android), so they work offline; a change made on another device reaches the phone when the app is next opened.
+  - Notifications are pushes sent by a Cloud Function, so they reach any Android phone signed in with the same account. Classes can also be managed on the web.
+
 ### Admin panel
 
 Admins sign in with Firebase Auth. The account must also have a matching document in the `admins` collection with `isAdmin: true`.
@@ -76,8 +82,9 @@ Powered by Firebase Cloud Messaging and Cloud Functions:
 - Daily event reminders (every day at 9:00 AM, Asia/Karachi)
 - Lost and Found listing approved
 - Collaboration updates
+- Class reminders from the student's timetable (personal, sent only to their own devices)
 - Admin announcements
-- Tapping a notification routes to the right screen (Lost and Found or Collaboration)
+- Tapping a notification routes to the right screen (for example Lost and Found, Collaboration or the timetable)
 
 ---
 
@@ -94,6 +101,7 @@ main.dart  (Firebase, FCM background handler, timezone init)
                │     ├── GPA calculator
                │     └── Student portal (WebView)
                ├── LGU email gate
+               │     ├── Timetable reminders
                │     ├── Lost and Found
                │     └── Collaboration
                └── Admin
@@ -129,7 +137,7 @@ lgu_one/
 │   ├── main.dart                  # App entry point
 │   ├── theme.dart                 # Light and dark AppTheme
 │   ├── home_screen.dart           # Dashboard, feeds, notification setup
-│   ├── dashboard_grid.dart        # Portal, Lost and Found, GPA shortcuts
+│   ├── dashboard_grid.dart        # Timetable, Lost and Found, portal, GPA shortcuts
 │   ├── student_portal_screen.dart # WebView for the LGU portal
 │   ├── recommendation_page.dart   # Feedback form
 │   ├── about.dart
@@ -142,6 +150,7 @@ lgu_one/
 │   ├── news_section/              # News carousel and detail
 │   ├── jobs/                      # Jobs swiper and cards
 │   ├── gpa/                       # GPA and CGPA calculator
+│   ├── timetable/                 # Weekly classes and their reminders
 │   ├── notification/              # FCM and local notification service
 │   └── utils/                     # Shared helpers (WhatsApp support, etc.)
 ├── functions/                     # Firebase Cloud Functions (Node.js)
@@ -212,6 +221,7 @@ Located in `functions/`.
 | --- | --- | --- |
 | `onEventCreated` | New document in `events` | Sends a push notification about the new event. |
 | `sendDailyEventReminders` | Scheduled, daily at 9:00 AM (Asia/Karachi) | Notifies users about upcoming events. |
+| `sendTimetableReminders` | Scheduled, every minute | Sends the class reminders that are due. Catches up at most 5 missed minutes and never sends one twice. |
 | `onLostFoundListingUpdated` | Update in `lost_found_items` | When a listing changes to `active` (approved), broadcasts a notification. |
 | `onCollaborationUpdated` | Update in `collaborations` | Broadcasts collaboration updates. |
 | `onAdminNotificationCreated` | New document in `admin_notifications` | Saves the announcement to `notifications` and sends it through FCM to all registered devices. |
@@ -239,10 +249,12 @@ firebase deploy --only functions
 | `collaborations` | Collaboration posts, with an `info` map that includes status and the secret key. |
 | `notifications` | Public notification history (written by Cloud Functions only). |
 | `admin_notifications` | Announcement requests created by admins. |
-| `device_tokens` | FCM tokens registered by devices. |
+| `device_tokens` | FCM tokens registered by devices. A device can link its token only to the account signed in on it. |
 | `recommendations` | Feedback submitted by students. |
 | `admins` | Admin records, keyed by UID. |
-| `users`, `timetable_reminders` | Per-user data, readable only by the owner. |
+| `users` | Student profiles, readable by the owner and admins. |
+| `timetable_reminders` | One document per weekly class, readable only by its owner: `userId`, `subject`, `room`, `teacher`, `weekday` (1 is Monday), `startMinutes`, `endMinutes`, `offsets` (minutes before the start), `enabled`, `alarm` (rings on the phone instead of a push), `remindAt` (minutes of the week in Pakistan time, empty when off or an alarm), `createdAt`, `updatedAt`. |
+| `function_state` | Server-only bookkeeping, such as the last minute `sendTimetableReminders` handled. |
 
 ---
 
@@ -250,10 +262,10 @@ firebase deploy --only functions
 
 - [ ] Lock down write access on `news`, `jobs` and `events` to admins only
 - [ ] Restrict Lost and Found and Collaboration deletes to the owner (secret-key hash) or an admin
-- [ ] Validate `device_tokens` writes
+- [x] Validate `device_tokens` writes
 - [ ] Move the LGU email check to a server-verified flow (for example, a Google Workspace sign-in restricted to the LGU domain)
 - [ ] Society portal, ticketing and payments
-- [ ] Timetable reminders
+- [x] Timetable reminders
 - [ ] Replace the default application ID (`com.example.lgu_one`) before publishing to the Play Store
 - [ ] Add screenshots to this README and expand test coverage
 
