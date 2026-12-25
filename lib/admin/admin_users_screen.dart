@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:lgu_one/portal/portal_shell.dart';
+import 'package:lgu_one/utils/pull_to_refresh.dart';
 import 'package:intl/intl.dart';
 
 import '../utils/app_cached_image.dart';
@@ -17,7 +18,7 @@ class AdminUsersScreen extends StatefulWidget {
 
 class _AdminUsersScreenState extends State<AdminUsersScreen> {
   final _service = AdminUsersService();
-  late final Stream<List<AdminStudent>> _students = _service.students();
+  late Stream<List<AdminStudent>> _students = _service.students();
   String _query = '';
   String _filter = 'All';
 
@@ -33,94 +34,101 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
       ),
       body: adminCentered(
         context,
-        StreamBuilder<List<AdminStudent>>(
-          stream: _students,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return Center(child: Text('Error: ${snapshot.error}'));
-            }
-            if (!snapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final all = snapshot.data!;
-            final shown = all.where((s) {
-              if (!s.matches(_query)) return false;
-              return switch (_filter) {
-                'Reported' => s.reportsAgainst > 0,
-                'Blocked' => s.blocked,
-                _ => true,
-              };
-            }).toList();
+        PullToRefresh(
+          fetch: () => fetchFresh(_service.studentsQuery),
+          onRefreshed: () => setState(() => _students = _service.students()),
+          child: StreamBuilder<List<AdminStudent>>(
+            stream: _students,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return RefreshableCenter(
+                  child: Text('Error: ${snapshot.error}'),
+                );
+              }
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final all = snapshot.data!;
+              final shown = all.where((s) {
+                if (!s.matches(_query)) return false;
+                return switch (_filter) {
+                  'Reported' => s.reportsAgainst > 0,
+                  'Blocked' => s.blocked,
+                  _ => true,
+                };
+              }).toList();
 
-            return Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-                  child: TextField(
-                    decoration: InputDecoration(
-                      hintText: 'Search by name or email',
-                      prefixIcon: const Icon(Icons.search),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
+              return Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                    child: TextField(
+                      decoration: InputDecoration(
+                        hintText: 'Search by name or email',
+                        prefixIcon: const Icon(Icons.search),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        isDense: true,
                       ),
-                      isDense: true,
+                      onChanged: (v) => setState(() => _query = v.trim()),
                     ),
-                    onChanged: (v) => setState(() => _query = v.trim()),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    children: [
-                      for (final f in _filters) ...[
-                        ChoiceChip(
-                          label: Text(f),
-                          selected: _filter == f,
-                          onSelected: (_) => setState(() => _filter = f),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      children: [
+                        for (final f in _filters) ...[
+                          ChoiceChip(
+                            label: Text(f),
+                            selected: _filter == f,
+                            onSelected: (_) => setState(() => _filter = f),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        const Spacer(),
+                        Text(
+                          '${all.length} students',
+                          style: theme.textTheme.bodySmall,
                         ),
-                        const SizedBox(width: 8),
                       ],
-                      const Spacer(),
-                      Text(
-                        '${all.length} students',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: shown.isEmpty
-                      ? Center(
-                          child: Text(
-                            'No students found',
-                            style: TextStyle(
-                              color: theme.colorScheme.onSurface.withValues(
-                                alpha: 0.6,
+                  Expanded(
+                    child: shown.isEmpty
+                        ? RefreshableCenter(
+                            child: Text(
+                              'No students found',
+                              style: TextStyle(
+                                color: theme.colorScheme.onSurface.withValues(
+                                  alpha: 0.6,
+                                ),
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                            itemCount: shown.length,
+                            itemBuilder: (context, i) => _StudentTile(
+                              student: shown[i],
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      AdminUserDetailScreen(student: shown[i]),
+                                ),
                               ),
                             ),
                           ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                          itemCount: shown.length,
-                          itemBuilder: (context, i) => _StudentTile(
-                            student: shown[i],
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    AdminUserDetailScreen(student: shown[i]),
-                              ),
-                            ),
-                          ),
-                        ),
-                ),
-              ],
-            );
-          },
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -281,7 +289,7 @@ class AdminUserDetailScreen extends StatefulWidget {
 
 class _AdminUserDetailScreenState extends State<AdminUserDetailScreen> {
   final _service = AdminUsersService();
-  late final Future<List<AdminStudentPost>> _posts = _service.postsOf(
+  late Future<List<AdminStudentPost>> _posts = _service.postsOf(
     widget.student.uid,
   );
   late bool _blocked = widget.student.blocked;
@@ -381,116 +389,125 @@ class _AdminUserDetailScreenState extends State<AdminUserDetailScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = widget.student;
+    var fresh = const <AdminStudentPost>[];
     final muted = theme.colorScheme.onSurface.withValues(alpha: 0.6);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Student')),
       body: adminCentered(
         context,
-        ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Row(
-              children: [
-                _Avatar(student: s, radius: 32),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(s.name, style: theme.textTheme.titleLarge),
-                      SelectableText(s.email, style: TextStyle(color: muted)),
-                      if (_blocked) ...[
-                        const SizedBox(height: 6),
-                        _Badge('Blocked', Colors.red.shade800),
+        PullToRefresh(
+          fetch: () async => fresh = await _service.postsOf(s.uid, fresh: true),
+          onRefreshed: () => setState(() => _posts = Future.value(fresh)),
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [
+              Row(
+                children: [
+                  _Avatar(student: s, radius: 32),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(s.name, style: theme.textTheme.titleLarge),
+                        SelectableText(s.email, style: TextStyle(color: muted)),
+                        if (_blocked) ...[
+                          const SizedBox(height: 6),
+                          _Badge('Blocked', Colors.red.shade800),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  children: [
-                    _row('Joined', _when(s.joinedAt)),
-                    _row('Last sign-in', _when(s.lastSignInAt)),
-                    _row('Lost & Found posts', '${s.lostFoundPosts}'),
-                    _row('Ventures posts', '${s.venturePosts}'),
-                    _row('Reports against their posts', '${s.reportsAgainst}'),
-                  ],
-                ),
+                ],
               ),
-            ),
-            const SizedBox(height: 16),
-            Text('Posts', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            FutureBuilder<List<AdminStudentPost>>(
-              future: _posts,
-              builder: (context, snap) {
-                if (snap.hasError) {
-                  return Text('Could not load posts: ${snap.error}');
-                }
-                if (!snap.hasData) {
-                  return const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                final posts = snap.data!;
-                if (posts.isEmpty) {
-                  return Text('No posts.', style: TextStyle(color: muted));
-                }
-                return Card(
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
                   child: Column(
                     children: [
-                      for (final p in posts)
-                        ListTile(
-                          dense: true,
-                          leading: Icon(
-                            p.kind == 'Lost & Found'
-                                ? Icons.search
-                                : Icons.lightbulb_outline,
-                          ),
-                          title: Text(
-                            p.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            '${p.kind} · ${p.status} · ${_when(p.createdAt)}',
-                          ),
-                        ),
+                      _row('Joined', _when(s.joinedAt)),
+                      _row('Last sign-in', _when(s.lastSignInAt)),
+                      _row('Lost & Found posts', '${s.lostFoundPosts}'),
+                      _row('Ventures posts', '${s.venturePosts}'),
+                      _row(
+                        'Reports against their posts',
+                        '${s.reportsAgainst}',
+                      ),
                     ],
                   ),
-                );
-              },
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Approve, reject or remove individual posts from the Lost & '
-              'Found and Collaborations screens.',
-              style: TextStyle(fontSize: 12, color: muted),
-            ),
-            const SizedBox(height: 24),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _toggleBlock,
-              icon: Icon(_blocked ? Icons.lock_open : Icons.block),
-              label: Text(_blocked ? 'Unblock student' : 'Block student'),
-            ),
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              onPressed: _busy ? null : _deleteAccount,
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.red.shade600,
-                foregroundColor: Colors.white,
+                ),
               ),
-              icon: const Icon(Icons.delete_forever_outlined),
-              label: const Text('Delete account'),
-            ),
-          ],
+              const SizedBox(height: 16),
+              Text('Posts', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 8),
+              FutureBuilder<List<AdminStudentPost>>(
+                future: _posts,
+                builder: (context, snap) {
+                  if (snap.hasError) {
+                    return Text('Could not load posts: ${snap.error}');
+                  }
+                  if (!snap.hasData) {
+                    return const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  final posts = snap.data!;
+                  if (posts.isEmpty) {
+                    return Text('No posts.', style: TextStyle(color: muted));
+                  }
+                  return Card(
+                    child: Column(
+                      children: [
+                        for (final p in posts)
+                          ListTile(
+                            dense: true,
+                            leading: Icon(
+                              p.kind == 'Lost & Found'
+                                  ? Icons.search
+                                  : Icons.lightbulb_outline,
+                            ),
+                            title: Text(
+                              p.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              '${p.kind} · ${p.status} · ${_when(p.createdAt)}',
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Approve, reject or remove individual posts from the Lost & '
+                'Found and Collaborations screens.',
+                style: TextStyle(fontSize: 12, color: muted),
+              ),
+              const SizedBox(height: 24),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _toggleBlock,
+                icon: Icon(_blocked ? Icons.lock_open : Icons.block),
+                label: Text(_blocked ? 'Unblock student' : 'Block student'),
+              ),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                onPressed: _busy ? null : _deleteAccount,
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.red.shade600,
+                  foregroundColor: Colors.white,
+                ),
+                icon: const Icon(Icons.delete_forever_outlined),
+                label: const Text('Delete account'),
+              ),
+            ],
+          ),
         ),
       ),
     );

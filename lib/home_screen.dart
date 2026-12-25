@@ -13,6 +13,7 @@ import 'package:lgu_one/notification/notification_screen.dart';
 import 'package:lgu_one/recommendation_page.dart';
 import 'package:lgu_one/settings.dart';
 import 'package:lgu_one/societies/society_screen.dart';
+import 'package:lgu_one/utils/pull_to_refresh.dart';
 import 'package:lgu_one/utils/whatsApp_support.dart';
 import 'package:app_settings/app_settings.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -29,6 +30,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _jobsKey = GlobalKey();
   Set<String> _seenIds = {};
+  int _refreshCount = 0;
   bool _showNotificationBanner = false;
   bool _notificationPermanentlyDenied = false;
 
@@ -112,6 +114,37 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
   }
 
+  Query get _latestNotifications => FirebaseFirestore.instance
+      .collection('notifications')
+      .orderBy('timestamp', descending: true)
+      .limit(10);
+
+  Query _nextEvent(DateTime startOfToday) => FirebaseFirestore.instance
+      .collection('events')
+      .where(
+        'eventDate',
+        isGreaterThanOrEqualTo: Timestamp.fromDate(startOfToday),
+      )
+      .orderBy('eventDate', descending: false)
+      .limit(1);
+
+  /// Swipe down to reload everything the home page shows.
+  Widget _pullToRefresh({required Widget child}) {
+    return PullToRefresh(
+      fetch: () {
+        final now = DateTime.now();
+        return Future.wait([
+          fetchFresh(NewsCarousel.query),
+          fetchFresh(JobsSwiper.query),
+          fetchFresh(_nextEvent(DateTime(now.year, now.month, now.day))),
+          fetchFresh(_latestNotifications),
+        ]);
+      },
+      onRefreshed: () => setState(() => _refreshCount++),
+      child: child,
+    );
+  }
+
   /// Width at which the web layout switches to sidebar + dashboard.
   static const double _wideBreakpoint = 900;
 
@@ -157,11 +190,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
       actions: [
         StreamBuilder<QuerySnapshot>(
-          stream: FirebaseFirestore.instance
-              .collection('notifications')
-              .orderBy('timestamp', descending: true)
-              .limit(10)
-              .snapshots(),
+          stream: _latestNotifications.snapshots(),
           builder: (context, snapshot) {
             int unreadCount = 0;
             if (snapshot.hasData) {
@@ -230,110 +259,117 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         constraints: const BoxConstraints(maxWidth: 1180),
         child: Scrollbar(
           controller: _scrollController,
-          child: ListView(
-            controller: _scrollController,
-            children: [
-              const SizedBox(height: 5),
-              if (_showNotificationBanner) _buildNotificationBanner(theme),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 30,
-                  vertical: 12,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.campaign_outlined,
-                      size: 25,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        "Latest News & Updates",
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
-                        ),
+          child: _pullToRefresh(
+            child: ListView(
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                const SizedBox(height: 5),
+                if (_showNotificationBanner) _buildNotificationBanner(theme),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 30,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.campaign_outlined,
+                        size: 25,
+                        color: theme.colorScheme.primary,
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              const NewsCarousel(),
-              const SizedBox(height: 10),
-              const DashboardGrid(),
-              const SizedBox(height: 10),
-
-              // Quick Action Cards
-              ..._quickActionCards(context),
-
-              const SizedBox(height: 10),
-              Padding(
-                key: _jobsKey,
-                padding: const EdgeInsets.fromLTRB(20, 10, 0, 0),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: theme.brightness == Brightness.dark
-                            ? Colors.white.withValues(alpha: 0.16)
-                            : theme.colorScheme.primary.withValues(alpha: 0.12),
-                        border: Border.all(
-                          color: theme.colorScheme.primary.withValues(
-                            alpha: 0.35,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          "Latest News & Updates",
+                          style: theme.textTheme.headlineMedium?.copyWith(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
-                      child: Image.asset(
-                        'assets/images/suitecase_icon.png',
-                        width: 27,
-                        height: 27,
-                        fit: BoxFit.contain,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        "Jobs and Internship Opportunities",
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
+                    ],
+                  ),
+                ),
+                NewsCarousel(refreshCount: _refreshCount),
+                const SizedBox(height: 10),
+                const DashboardGrid(),
+                const SizedBox(height: 10),
+
+                // Quick Action Cards
+                ..._quickActionCards(context),
+
+                const SizedBox(height: 10),
+                Padding(
+                  key: _jobsKey,
+                  padding: const EdgeInsets.fromLTRB(20, 10, 0, 0),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: theme.brightness == Brightness.dark
+                              ? Colors.white.withValues(alpha: 0.16)
+                              : theme.colorScheme.primary.withValues(
+                                  alpha: 0.12,
+                                ),
+                          border: Border.all(
+                            color: theme.colorScheme.primary.withValues(
+                              alpha: 0.35,
+                            ),
+                          ),
+                        ),
+                        child: Image.asset(
+                          'assets/images/suitecase_icon.png',
+                          width: 27,
+                          height: 27,
+                          fit: BoxFit.contain,
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          "Jobs and Internship Opportunities",
+                          style: theme.textTheme.headlineMedium?.copyWith(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(0, 4, 20, 0),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Icon(
-                      Icons.swipe,
-                      size: 14,
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      "Swipe",
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 12,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 4, 20, 0),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Icon(
+                        Icons.swipe,
+                        size: 14,
                         color: theme.colorScheme.onSurface.withValues(
                           alpha: 0.5,
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 4),
+                      Text(
+                        "Swipe",
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 12,
+                          color: theme.colorScheme.onSurface.withValues(
+                            alpha: 0.5,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const JobsSwiper(),
-            ],
+                JobsSwiper(refreshCount: _refreshCount),
+              ],
+            ),
           ),
         ),
       ),
@@ -392,113 +428,117 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Expanded(
             child: Scrollbar(
               controller: _scrollController,
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                padding: const EdgeInsets.fromLTRB(32, 24, 32, 40),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1180),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (_showNotificationBanner)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 16),
-                            child: _buildNotificationBanner(theme),
-                          ),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              flex: 7,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _sectionTitle(
-                                    theme,
-                                    Icon(
-                                      Icons.campaign_outlined,
-                                      size: 25,
-                                      color: theme.colorScheme.primary,
-                                    ),
-                                    "Latest News & Updates",
-                                  ),
-                                  const SizedBox(height: 12),
-                                  const NewsCarousel(
-                                    height: 330,
-                                    viewportFraction: 1,
-                                    enlargeCenterPage: false,
-                                  ),
-                                ],
-                              ),
+              child: _pullToRefresh(
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(32, 24, 32, 40),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1180),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (_showNotificationBanner)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 16),
+                              child: _buildNotificationBanner(theme),
                             ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              flex: 4,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _sectionTitle(
-                                    theme,
-                                    Icon(
-                                      Icons.explore_outlined,
-                                      size: 25,
-                                      color: theme.colorScheme.primary,
-                                    ),
-                                    "Campus Life",
-                                  ),
-                                  const SizedBox(height: 2),
-                                  ..._quickActionCards(context),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 28),
-                        _sectionTitle(
-                          theme,
-                          Icon(
-                            Icons.dashboard_customize_outlined,
-                            size: 25,
-                            color: theme.colorScheme.primary,
-                          ),
-                          "Student Tools",
-                        ),
-                        const SizedBox(height: 14),
-                        const DashboardGrid(wide: true),
-                        const SizedBox(height: 36),
-                        KeyedSubtree(
-                          key: _jobsKey,
-                          child: _sectionTitle(
-                            theme,
-                            Container(
-                              padding: const EdgeInsets.all(5),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: theme.brightness == Brightness.dark
-                                    ? Colors.white.withValues(alpha: 0.16)
-                                    : theme.colorScheme.primary.withValues(
-                                        alpha: 0.12,
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                flex: 7,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _sectionTitle(
+                                      theme,
+                                      Icon(
+                                        Icons.campaign_outlined,
+                                        size: 25,
+                                        color: theme.colorScheme.primary,
                                       ),
-                                border: Border.all(
-                                  color: theme.colorScheme.primary.withValues(
-                                    alpha: 0.35,
-                                  ),
+                                      "Latest News & Updates",
+                                    ),
+                                    const SizedBox(height: 12),
+                                    NewsCarousel(
+                                      refreshCount: _refreshCount,
+                                      height: 330,
+                                      viewportFraction: 1,
+                                      enlargeCenterPage: false,
+                                    ),
+                                  ],
                                 ),
                               ),
-                              child: Image.asset(
-                                'assets/images/suitecase_icon.png',
-                                width: 27,
-                                height: 27,
-                                fit: BoxFit.contain,
+                              const SizedBox(width: 16),
+                              Expanded(
+                                flex: 4,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _sectionTitle(
+                                      theme,
+                                      Icon(
+                                        Icons.explore_outlined,
+                                        size: 25,
+                                        color: theme.colorScheme.primary,
+                                      ),
+                                      "Campus Life",
+                                    ),
+                                    const SizedBox(height: 2),
+                                    ..._quickActionCards(context),
+                                  ],
+                                ),
                               ),
-                            ),
-                            "Jobs and Internship Opportunities",
+                            ],
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        const JobsSwiper(grid: true),
-                      ],
+                          const SizedBox(height: 28),
+                          _sectionTitle(
+                            theme,
+                            Icon(
+                              Icons.dashboard_customize_outlined,
+                              size: 25,
+                              color: theme.colorScheme.primary,
+                            ),
+                            "Student Tools",
+                          ),
+                          const SizedBox(height: 14),
+                          const DashboardGrid(wide: true),
+                          const SizedBox(height: 36),
+                          KeyedSubtree(
+                            key: _jobsKey,
+                            child: _sectionTitle(
+                              theme,
+                              Container(
+                                padding: const EdgeInsets.all(5),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: theme.brightness == Brightness.dark
+                                      ? Colors.white.withValues(alpha: 0.16)
+                                      : theme.colorScheme.primary.withValues(
+                                          alpha: 0.12,
+                                        ),
+                                  border: Border.all(
+                                    color: theme.colorScheme.primary.withValues(
+                                      alpha: 0.35,
+                                    ),
+                                  ),
+                                ),
+                                child: Image.asset(
+                                  'assets/images/suitecase_icon.png',
+                                  width: 27,
+                                  height: 27,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                              "Jobs and Internship Opportunities",
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          JobsSwiper(grid: true, refreshCount: _refreshCount),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -780,15 +820,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final startOfToday = DateTime(now.year, now.month, now.day);
 
     return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('events')
-          .where(
-            'eventDate',
-            isGreaterThanOrEqualTo: Timestamp.fromDate(startOfToday),
-          )
-          .orderBy('eventDate', descending: false)
-          .limit(1)
-          .snapshots(),
+      stream: _nextEvent(startOfToday).snapshots(),
       builder: (context, snapshot) {
         String eventSubtitle = "No upcoming events right now";
         if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {

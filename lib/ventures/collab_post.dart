@@ -113,14 +113,20 @@ class CollabBoard {
   static CollectionReference<Map<String, dynamic>> get _posts =>
       FirebaseFirestore.instance.collection('collaborations');
 
+  static Query<Map<String, dynamic>> get openPostsQuery =>
+      _posts.orderBy('info.createdAt', descending: true);
+
+  static Query<Map<String, dynamic>> postsByQuery(String uid) =>
+      _posts.where('info.ownerUid', isEqualTo: uid);
+
+  /// Reads one post from the server, skipping the offline cache.
+  static Future<void> fetchPost(String id) =>
+      _posts.doc(id).get(const GetOptions(source: Source.server));
+
   /// Live posts, newest first.
-  static Stream<List<CollabPost>> openPosts() => _posts
-      .orderBy('info.createdAt', descending: true)
-      .snapshots()
-      .map(
-        (snap) =>
-            snap.docs.map(CollabPost.fromDoc).where((p) => p.isLive).toList(),
-      );
+  static Stream<List<CollabPost>> openPosts() => openPostsQuery.snapshots().map(
+    (snap) => snap.docs.map(CollabPost.fromDoc).where((p) => p.isLive).toList(),
+  );
 
   /// One post, live. Null once it is deleted.
   static Stream<CollabPost?> post(String id) => _posts
@@ -130,7 +136,7 @@ class CollabBoard {
 
   /// Posts the student owns, in any state, newest first.
   static Stream<List<CollabPost>> postsBy(String uid) =>
-      _posts.where('info.ownerUid', isEqualTo: uid).snapshots().map((snap) {
+      postsByQuery(uid).snapshots().map((snap) {
         final list = snap.docs.map(CollabPost.fromDoc).toList();
         final epoch = DateTime.fromMillisecondsSinceEpoch(0);
         list.sort(

@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:lgu_one/portal/portal_shell.dart';
+import 'package:lgu_one/utils/pull_to_refresh.dart';
 import 'package:lgu_one/utils/storage_cleanup.dart';
 import 'package:intl/intl.dart';
 import 'package:lgu_one/admin/add_edit_event_screen.dart';
@@ -20,6 +21,8 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
   final CollectionReference _eventsRef = FirebaseFirestore.instance.collection(
     'events',
   );
+
+  Query get _listQuery => _eventsRef.orderBy('eventDate', descending: false);
 
   String _categoryFilter = 'All'; // 'All', 'Within University', 'Within Lahore'
   String _statusFilter = 'All';
@@ -169,83 +172,90 @@ class _AdminEventsScreenState extends State<AdminEventsScreen> {
 
             // Events Stream
             Expanded(
-              child: StreamBuilder<QuerySnapshot>(
-                stream: _eventsRef
-                    .orderBy('eventDate', descending: false)
-                    .snapshots(),
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return Center(child: Text("Error: ${snapshot.error}"));
-                  }
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
+              child: PullToRefresh(
+                fetch: () => fetchFresh(_listQuery),
+                // Rebuilding opens a new stream.
+                onRefreshed: () => setState(() {}),
+                child: StreamBuilder<QuerySnapshot>(
+                  stream: _listQuery.snapshots(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return RefreshableCenter(
+                        child: Text("Error: ${snapshot.error}"),
+                      );
+                    }
+                    if (snapshot.connectionState == ConnectionState.waiting &&
+                        !snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
 
-                  final docs = snapshot.data?.docs ?? [];
+                    final docs = snapshot.data?.docs ?? [];
 
-                  final filtered = docs.where((d) {
-                    final data = d.data() as Map<String, dynamic>;
-                    final cat = (data['category'] ?? '').toString();
-                    final status = (data['status'] ?? 'Approved').toString();
-                    final expiryDate = data['expiryDate'] is Timestamp
-                        ? (data['expiryDate'] as Timestamp).toDate()
-                        : null;
-                    final isExpired =
-                        expiryDate != null &&
-                        expiryDate.isBefore(DateTime.now());
-                    if (_statusFilter != 'All' &&
-                        status.toLowerCase() != _statusFilter.toLowerCase()) {
-                      return false;
-                    }
-                    if (_dateFilter == 'Expired' ? !isExpired : isExpired) {
-                      return false;
-                    }
-                    if (_categoryFilter == 'Within University') {
-                      return cat == 'University';
-                    }
-                    if (_categoryFilter == 'Within Lahore') {
-                      return cat == 'Lahore';
-                    }
-                    return true;
-                  }).toList();
+                    final filtered = docs.where((d) {
+                      final data = d.data() as Map<String, dynamic>;
+                      final cat = (data['category'] ?? '').toString();
+                      final status = (data['status'] ?? 'Approved').toString();
+                      final expiryDate = data['expiryDate'] is Timestamp
+                          ? (data['expiryDate'] as Timestamp).toDate()
+                          : null;
+                      final isExpired =
+                          expiryDate != null &&
+                          expiryDate.isBefore(DateTime.now());
+                      if (_statusFilter != 'All' &&
+                          status.toLowerCase() != _statusFilter.toLowerCase()) {
+                        return false;
+                      }
+                      if (_dateFilter == 'Expired' ? !isExpired : isExpired) {
+                        return false;
+                      }
+                      if (_categoryFilter == 'Within University') {
+                        return cat == 'University';
+                      }
+                      if (_categoryFilter == 'Within Lahore') {
+                        return cat == 'Lahore';
+                      }
+                      return true;
+                    }).toList();
 
-                  if (filtered.isEmpty) {
-                    return Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.event_busy,
-                            size: 48,
-                            color: theme.colorScheme.onSurface.withValues(
-                              alpha: 0.38,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            "No events found",
-                            style: TextStyle(
+                    if (filtered.isEmpty) {
+                      return RefreshableCenter(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.event_busy,
+                              size: 48,
                               color: theme.colorScheme.onSurface.withValues(
-                                alpha: 0.54,
+                                alpha: 0.38,
                               ),
-                              fontSize: 16,
                             ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }
+                            const SizedBox(height: 12),
+                            Text(
+                              "No events found",
+                              style: TextStyle(
+                                color: theme.colorScheme.onSurface.withValues(
+                                  alpha: 0.54,
+                                ),
+                                fontSize: 16,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
 
-                  return ListView.builder(
-                    padding: const EdgeInsets.all(12),
-                    itemCount: filtered.length,
-                    itemBuilder: (context, index) {
-                      final doc = filtered[index];
-                      final data = doc.data() as Map<String, dynamic>;
-                      return _buildEventCard(context, doc.id, data);
-                    },
-                  );
-                },
+                    return ListView.builder(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.all(12),
+                      itemCount: filtered.length,
+                      itemBuilder: (context, index) {
+                        final doc = filtered[index];
+                        final data = doc.data() as Map<String, dynamic>;
+                        return _buildEventCard(context, doc.id, data);
+                      },
+                    );
+                  },
+                ),
               ),
             ),
           ],

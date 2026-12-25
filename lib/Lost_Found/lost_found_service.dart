@@ -12,14 +12,15 @@ class LostFoundService {
   final _storage = FirebaseStorage.instance;
   static const _collection = 'lost_found_items';
 
+  Query<Map<String, dynamic>> get itemsQuery =>
+      _firestore.collection(_collection).orderBy('createdAt', descending: true);
+
   /// Streams all items ordered by newest first. Status/type/category/search
   /// filtering all happens client-side in the listings screen.
   Stream<List<LostFoundItem>> getItems() {
-    return _firestore
-        .collection(_collection)
-        .orderBy('createdAt', descending: true)
-        .snapshots()
-        .map((snap) => snap.docs.map((d) => LostFoundItem.fromDoc(d)).toList());
+    return itemsQuery.snapshots().map(
+      (snap) => snap.docs.map((d) => LostFoundItem.fromDoc(d)).toList(),
+    );
   }
 
   Future<List<String>> _uploadImages(String itemId, List<File> images) async {

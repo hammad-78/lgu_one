@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lgu_one/utils/pull_to_refresh.dart';
 
 /// Window width from which screens switch to their web layout. Matches the
 /// home screen's sidebar breakpoint, so mobile and narrow windows never change.
@@ -96,18 +97,21 @@ class WebScrollPage extends StatelessWidget {
   final Widget? header;
   final Widget child;
   final double maxWidth;
+  final ScrollPhysics? physics;
 
   const WebScrollPage({
     super.key,
     required this.child,
     this.header,
     this.maxWidth = 1040,
+    this.physics,
   });
 
   @override
   Widget build(BuildContext context) {
     return Scrollbar(
       child: SingleChildScrollView(
+        physics: physics,
         padding: const EdgeInsets.symmetric(vertical: 32),
         child: WebConstrained(
           maxWidth: maxWidth,
@@ -160,12 +164,23 @@ Widget adminCentered(
 /// Admin "compose and manage" screen. On wide windows the [form] sits in a
 /// fixed left pane and the [list] fills the right pane, each scrolling on its
 /// own, so publishing never pushes the existing items off screen. On narrow
-/// windows they stack in one scrolling column, as before.
+/// windows they stack in one scrolling column, as before. Pulling down reloads
+/// the list and leaves the form as it is.
 class AdminSplitPage extends StatefulWidget {
   final Widget form;
   final Widget list;
 
-  const AdminSplitPage({super.key, required this.form, required this.list});
+  /// See [PullToRefresh].
+  final Future<void> Function() fetch;
+  final VoidCallback onRefreshed;
+
+  const AdminSplitPage({
+    super.key,
+    required this.form,
+    required this.list,
+    required this.fetch,
+    required this.onRefreshed,
+  });
 
   @override
   State<AdminSplitPage> createState() => _AdminSplitPageState();
@@ -185,11 +200,16 @@ class _AdminSplitPageState extends State<AdminSplitPage> {
   @override
   Widget build(BuildContext context) {
     if (!isWideWeb(context)) {
-      return SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [widget.form, const SizedBox(height: 24), widget.list],
+      return PullToRefresh(
+        fetch: widget.fetch,
+        onRefreshed: widget.onRefreshed,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [widget.form, const SizedBox(height: 24), widget.list],
+          ),
         ),
       );
     }
@@ -216,14 +236,19 @@ class _AdminSplitPageState extends State<AdminSplitPage> {
         Expanded(
           child: Scrollbar(
             controller: _listScroll,
-            child: SingleChildScrollView(
-              controller: _listScroll,
-              padding: const EdgeInsets.all(28),
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 820),
-                  child: widget.list,
+            child: PullToRefresh(
+              fetch: widget.fetch,
+              onRefreshed: widget.onRefreshed,
+              child: SingleChildScrollView(
+                controller: _listScroll,
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(28),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 820),
+                    child: widget.list,
+                  ),
                 ),
               ),
             ),

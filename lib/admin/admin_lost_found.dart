@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:lgu_one/portal/portal_shell.dart';
+import 'package:lgu_one/utils/pull_to_refresh.dart';
 import 'package:lgu_one/utils/storage_cleanup.dart';
 import 'package:intl/intl.dart';
 import '../Lost_Found/lost_found_item.dart';
@@ -22,10 +23,15 @@ class _AdminLostFoundState extends State<AdminLostFound> {
   final _service = LostFoundService();
 
   /// Report counts per post, read straight from the reports collection.
-  final Stream<Map<String, int>> _reportCounts = FirebaseFirestore.instance
-      .collection('lost_found_reports')
-      .snapshots()
-      .map((snap) {
+  late Stream<Map<String, int>> _reportCounts = _countReports();
+
+  Query<Map<String, dynamic>> get _reportsQuery =>
+      FirebaseFirestore.instance.collection('lost_found_reports');
+
+  Query get _listQuery => _lostFoundRef.orderBy('createdAt', descending: true);
+
+  Stream<Map<String, int>> _countReports() =>
+      _reportsQuery.snapshots().map((snap) {
         final counts = <String, int>{};
         for (final doc in snap.docs) {
           final itemId = (doc.data()['itemId'] ?? '').toString();
@@ -99,67 +105,81 @@ class _AdminLostFoundState extends State<AdminLostFound> {
               ),
             ),
             Expanded(
-              child: StreamBuilder<Map<String, int>>(
-                stream: _reportCounts,
-                builder: (context, reportSnap) {
-                  final reportCounts = reportSnap.data ?? const {};
-                  return StreamBuilder<QuerySnapshot>(
-                    stream: _lostFoundRef
-                        .orderBy('createdAt', descending: true)
-                        .snapshots(),
-                    builder: (context, snapshot) {
-                      if (snapshot.hasError) {
-                        return Center(child: Text("Error: ${snapshot.error}"));
-                      }
-                      if (snapshot.connectionState == ConnectionState.waiting) {
-                        return const Center(child: CircularProgressIndicator());
-                      }
+              child: PullToRefresh(
+                fetch: () => Future.wait([
+                  fetchFresh(_listQuery),
+                  fetchFresh(_reportsQuery),
+                ]),
+                // The rebuild also opens a new stream of posts.
+                onRefreshed: () =>
+                    setState(() => _reportCounts = _countReports()),
+                child: StreamBuilder<Map<String, int>>(
+                  stream: _reportCounts,
+                  builder: (context, reportSnap) {
+                    final reportCounts = reportSnap.data ?? const {};
+                    return StreamBuilder<QuerySnapshot>(
+                      stream: _listQuery.snapshots(),
+                      builder: (context, snapshot) {
+                        if (snapshot.hasError) {
+                          return RefreshableCenter(
+                            child: Text("Error: ${snapshot.error}"),
+                          );
+                        }
+                        if (snapshot.connectionState ==
+                                ConnectionState.waiting &&
+                            !snapshot.hasData) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
+                        }
 
-                      final docs = snapshot.data?.docs ?? [];
+                        final docs = snapshot.data?.docs ?? [];
 
-                      final filtered = _statusFilter == 'All'
-                          ? docs
-                          : docs.where((d) {
-                              final data = d.data() as Map<String, dynamic>;
-                              if (_statusFilter == 'Reported') {
-                                return (reportCounts[d.id] ?? 0) > 0;
-                              }
-                              final status = (data['status'] ?? 'pending')
-                                  .toString()
-                                  .toLowerCase();
-                              return status == _statusFilter.toLowerCase();
-                            }).toList();
+                        final filtered = _statusFilter == 'All'
+                            ? docs
+                            : docs.where((d) {
+                                final data = d.data() as Map<String, dynamic>;
+                                if (_statusFilter == 'Reported') {
+                                  return (reportCounts[d.id] ?? 0) > 0;
+                                }
+                                final status = (data['status'] ?? 'pending')
+                                    .toString()
+                                    .toLowerCase();
+                                return status == _statusFilter.toLowerCase();
+                              }).toList();
 
-                      if (filtered.isEmpty) {
-                        return Center(
-                          child: Text(
-                            "No $_statusFilter listings found",
-                            style: TextStyle(
-                              color: theme.colorScheme.onSurface.withValues(
-                                alpha: 0.6,
+                        if (filtered.isEmpty) {
+                          return RefreshableCenter(
+                            child: Text(
+                              "No $_statusFilter listings found",
+                              style: TextStyle(
+                                color: theme.colorScheme.onSurface.withValues(
+                                  alpha: 0.6,
+                                ),
                               ),
                             ),
-                          ),
-                        );
-                      }
-
-                      return ListView.builder(
-                        padding: const EdgeInsets.all(12),
-                        itemCount: filtered.length,
-                        itemBuilder: (context, index) {
-                          final doc = filtered[index];
-                          final data = doc.data() as Map<String, dynamic>;
-                          return _buildListingCard(
-                            context,
-                            doc.id,
-                            data,
-                            reportCounts[doc.id] ?? 0,
                           );
-                        },
-                      );
-                    },
-                  );
-                },
+                        }
+
+                        return ListView.builder(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.all(12),
+                          itemCount: filtered.length,
+                          itemBuilder: (context, index) {
+                            final doc = filtered[index];
+                            final data = doc.data() as Map<String, dynamic>;
+                            return _buildListingCard(
+                              context,
+                              doc.id,
+                              data,
+                              reportCounts[doc.id] ?? 0,
+                            );
+                          },
+                        );
+                      },
+                    );
+                  },
+                ),
               ),
             ),
           ],

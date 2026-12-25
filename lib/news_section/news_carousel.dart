@@ -13,12 +13,20 @@ class NewsCarousel extends StatefulWidget {
   final double viewportFraction;
   final bool enlargeCenterPage;
 
+  /// Raise this to restart the live stream after a pull-to-refresh.
+  final int refreshCount;
+
   const NewsCarousel({
     super.key,
     this.height = 200,
     this.viewportFraction = 0.9,
     this.enlargeCenterPage = true,
+    this.refreshCount = 0,
   });
+
+  /// The posts shown, for a screen that reloads them.
+  static Query<Map<String, dynamic>> get query =>
+      FirebaseFirestore.instance.collection('news');
 
   @override
   State<NewsCarousel> createState() => _NewsCarouselState();
@@ -28,9 +36,15 @@ class _NewsCarouselState extends State<NewsCarousel> {
   final ValueNotifier<int> _currentIndex = ValueNotifier(0);
   final CarouselSliderController _carouselController =
       CarouselSliderController();
-  late final Stream<QuerySnapshot> _newsStream = FirebaseFirestore.instance
-      .collection('news')
-      .snapshots();
+  late Stream<QuerySnapshot> _newsStream = NewsCarousel.query.snapshots();
+
+  @override
+  void didUpdateWidget(NewsCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshCount != widget.refreshCount) {
+      _newsStream = NewsCarousel.query.snapshots();
+    }
+  }
 
   @override
   void dispose() {
@@ -93,7 +107,8 @@ class _NewsCarouselState extends State<NewsCarousel> {
           );
         }
 
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
           return _buildSkeletonCarousel(context);
         }
 

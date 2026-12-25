@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:lgu_one/utils/pull_to_refresh.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class NotificationScreen extends StatefulWidget {
@@ -11,6 +12,11 @@ class NotificationScreen extends StatefulWidget {
 }
 
 class _NotificationScreenState extends State<NotificationScreen> {
+  final Query _query = FirebaseFirestore.instance
+      .collection('notifications')
+      .orderBy('timestamp', descending: true)
+      .limit(20);
+  late Stream<QuerySnapshot> _stream = _query.snapshots();
   Set<String> _seenIds = {};
   List<QueryDocumentSnapshot> _currentNotifications = [];
 
@@ -76,134 +82,141 @@ class _NotificationScreenState extends State<NotificationScreen> {
           ),
         ],
       ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('notifications')
-            .orderBy('timestamp', descending: true)
-            .limit(20)
-            .snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(color: Colors.green),
-            );
-          }
+      body: PullToRefresh(
+        fetch: () => fetchFresh(_query),
+        onRefreshed: () => setState(() => _stream = _query.snapshots()),
+        child: StreamBuilder<QuerySnapshot>(
+          stream: _stream,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData) {
+              return const Center(
+                child: CircularProgressIndicator(color: Colors.green),
+              );
+            }
 
-          if (snapshot.hasError) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.error_outline,
-                    size: 60,
-                    color: Colors.red.shade300,
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Error loading notifications:\n${snapshot.error}',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.grey),
-                  ),
-                ],
-              ),
-            );
-          }
-
-          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.notifications_off_outlined,
-                    size: 60,
-                    color: Colors.grey.shade400,
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    "No notifications yet",
-                    style: TextStyle(color: Colors.grey),
-                  ),
-                ],
-              ),
-            );
-          }
-
-          _currentNotifications = snapshot.data!.docs;
-          final notifications = _currentNotifications;
-
-          return ListView.builder(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            itemCount: notifications.length,
-            itemBuilder: (context, index) {
-              final doc = notifications[index];
-              final data = doc.data() as Map<String, dynamic>;
-              final id = doc.id;
-              final isSeen = _seenIds.contains(id);
-
-              final timestamp = data['timestamp'] as Timestamp?;
-              final timeStr = timestamp != null
-                  ? DateFormat('MMM dd, hh:mm a').format(timestamp.toDate())
-                  : '';
-
-              return Card(
-                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                elevation: isSeen ? 0 : 2,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                color: isSeen
-                    ? (isDark ? Colors.grey.shade900 : Colors.grey.shade50)
-                    : (isDark ? const Color(0xFF0B3D2E) : Colors.white),
-                child: ListTile(
-                  onTap: () => _markAsSeen(id),
-                  leading: CircleAvatar(
-                    backgroundColor: _getIconColor(
-                      data['type'],
-                    ).withValues(alpha: 0.1),
-                    child: Icon(
-                      _getIcon(data['type']),
-                      color: _getIconColor(data['type']),
+            if (snapshot.hasError) {
+              return RefreshableCenter(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      size: 60,
+                      color: Colors.red.shade300,
                     ),
-                  ),
-                  title: Text(
-                    data['title'] ?? 'Notification',
-                    style: TextStyle(
-                      fontWeight: isSeen ? FontWeight.normal : FontWeight.bold,
-                      fontSize: 15,
+                    const SizedBox(height: 16),
+                    Text(
+                      'Error loading notifications:\n${snapshot.error}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.grey),
                     ),
-                  ),
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 4),
-                      Text(data['body'] ?? ''),
-                      const SizedBox(height: 6),
-                      Text(
-                        timeStr,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Colors.grey.shade600,
-                        ),
-                      ),
-                    ],
-                  ),
-                  trailing: !isSeen
-                      ? Container(
-                          width: 10,
-                          height: 10,
-                          decoration: const BoxDecoration(
-                            color: Colors.red,
-                            shape: BoxShape.circle,
-                          ),
-                        )
-                      : null,
+                  ],
                 ),
               );
-            },
-          );
-        },
+            }
+
+            if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+              return RefreshableCenter(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.notifications_off_outlined,
+                      size: 60,
+                      color: Colors.grey.shade400,
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      "No notifications yet",
+                      style: TextStyle(color: Colors.grey),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            _currentNotifications = snapshot.data!.docs;
+            final notifications = _currentNotifications;
+
+            return ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              itemCount: notifications.length,
+              itemBuilder: (context, index) {
+                final doc = notifications[index];
+                final data = doc.data() as Map<String, dynamic>;
+                final id = doc.id;
+                final isSeen = _seenIds.contains(id);
+
+                final timestamp = data['timestamp'] as Timestamp?;
+                final timeStr = timestamp != null
+                    ? DateFormat('MMM dd, hh:mm a').format(timestamp.toDate())
+                    : '';
+
+                return Card(
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 6,
+                  ),
+                  elevation: isSeen ? 0 : 2,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  color: isSeen
+                      ? (isDark ? Colors.grey.shade900 : Colors.grey.shade50)
+                      : (isDark ? const Color(0xFF0B3D2E) : Colors.white),
+                  child: ListTile(
+                    onTap: () => _markAsSeen(id),
+                    leading: CircleAvatar(
+                      backgroundColor: _getIconColor(
+                        data['type'],
+                      ).withValues(alpha: 0.1),
+                      child: Icon(
+                        _getIcon(data['type']),
+                        color: _getIconColor(data['type']),
+                      ),
+                    ),
+                    title: Text(
+                      data['title'] ?? 'Notification',
+                      style: TextStyle(
+                        fontWeight: isSeen
+                            ? FontWeight.normal
+                            : FontWeight.bold,
+                        fontSize: 15,
+                      ),
+                    ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 4),
+                        Text(data['body'] ?? ''),
+                        const SizedBox(height: 6),
+                        Text(
+                          timeStr,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
+                    ),
+                    trailing: !isSeen
+                        ? Container(
+                            width: 10,
+                            height: 10,
+                            decoration: const BoxDecoration(
+                              color: Colors.red,
+                              shape: BoxShape.circle,
+                            ),
+                          )
+                        : null,
+                  ),
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lgu_one/collaboration/collab_actions.dart';
 import 'package:lgu_one/esociety/esociety_models.dart';
 import 'package:lgu_one/esociety/esociety_widgets.dart';
+import 'package:lgu_one/utils/pull_to_refresh.dart';
 import 'package:lgu_one/utils/web_layout.dart';
 import 'package:lgu_one/ventures/collab_post.dart';
 import 'package:lgu_one/ventures/collab_post_screen.dart';
@@ -16,7 +17,7 @@ class ExploreTab extends StatefulWidget {
 
 class _ExploreTabState extends State<ExploreTab>
     with AutomaticKeepAliveClientMixin {
-  late final Stream<List<CollabPost>> _stream = CollabBoard.openPosts();
+  late Stream<List<CollabPost>> _stream = CollabBoard.openPosts();
   final _search = TextEditingController();
   String _query = '';
   String? _category;
@@ -47,148 +48,154 @@ class _ExploreTabState extends State<ExploreTab>
     super.build(context);
     final t = EsTokens.of(context);
     final wide = isWideWeb(context);
-    return StreamBuilder<List<CollabPost>>(
-      stream: _stream,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return _Message(
-            'The board could not be loaded. Check your connection and open '
-            'this page again.',
-          );
-        }
-        if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final all = snapshot.data!;
-        final categories = _categories(all);
-        final category = categories.contains(_category) ? _category : null;
-        final words = _query.toLowerCase().split(RegExp(r'\s+'))
-          ..removeWhere((w) => w.isEmpty);
-        final posts = all.where((p) {
-          if (category != null && p.category.trim() != category) return false;
-          final text = p.searchText;
-          return words.every(text.contains);
-        }).toList();
+    return PullToRefresh(
+      fetch: () => fetchFresh(CollabBoard.openPostsQuery),
+      onRefreshed: () => setState(() => _stream = CollabBoard.openPosts()),
+      child: StreamBuilder<List<CollabPost>>(
+        stream: _stream,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return _Message(
+              'The board could not be loaded. Check your connection and '
+              'pull down to try again.',
+            );
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final all = snapshot.data!;
+          final categories = _categories(all);
+          final category = categories.contains(_category) ? _category : null;
+          final words = _query.toLowerCase().split(RegExp(r'\s+'))
+            ..removeWhere((w) => w.isEmpty);
+          final posts = all.where((p) {
+            if (category != null && p.category.trim() != category) return false;
+            final text = p.searchText;
+            return words.every(text.contains);
+          }).toList();
 
-        final header = Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Teams looking for people', style: EsType.title(t)),
-                  const SizedBox(height: 4),
-                  Text(
-                    all.isEmpty
-                        ? 'No open teams yet'
-                        : '${all.length} open on the board',
-                    style: EsType.small(t),
-                  ),
-                ],
-              ),
-            ),
-            FilledButton(
-              onPressed: () => CollabActions.startCreate(context),
-              child: const Text('Share an idea'),
-            ),
-          ],
-        );
-
-        final filters = <Widget>[
-          TextField(
-            controller: _search,
-            onChanged: (v) => setState(() => _query = v),
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              hintText: 'Search by project, skill or role',
-              prefixIcon: const Icon(Icons.search, size: 20),
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'Clear search',
-                      icon: const Icon(Icons.close, size: 18),
-                      onPressed: () => setState(() {
-                        _search.clear();
-                        _query = '';
-                      }),
-                    ),
-              filled: true,
-              fillColor: t.surface,
-              isDense: true,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
-              ),
-            ),
-          ),
-          if (categories.length > 1) ...[
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 36,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
-                  _CategoryChip(
-                    label: 'All',
-                    selected: category == null,
-                    onTap: () => setState(() => _category = null),
-                  ),
-                  for (final c in categories)
-                    _CategoryChip(
-                      label: c,
-                      selected: category == c,
-                      onTap: () =>
-                          setState(() => _category = category == c ? null : c),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ];
-
-        final Widget results;
-        if (all.isEmpty) {
-          results = Text(
-            'When a student shares an idea and an admin approves it, it '
-            'shows up here. Share yours to find teammates.',
-            style: EsType.body(t).copyWith(color: t.muted),
-          );
-        } else if (posts.isEmpty) {
-          results = Text(
-            'No teams match. Try another word or category.',
-            style: EsType.body(t).copyWith(color: t.muted),
-          );
-        } else {
-          results = Column(
-            children: [for (final p in posts) CollabPostTile(post: p)],
-          );
-        }
-
-        return ListView(
-          padding: EdgeInsets.symmetric(
-            horizontal: wide ? 32 : 20,
-            vertical: wide ? 36 : 24,
-          ),
-          children: [
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
+          final header = Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    header,
-                    const SizedBox(height: 20),
-                    ...filters,
-                    const SizedBox(height: 20),
-                    results,
+                    Text('Teams looking for people', style: EsType.title(t)),
+                    const SizedBox(height: 4),
+                    Text(
+                      all.isEmpty
+                          ? 'No open teams yet'
+                          : '${all.length} open on the board',
+                      style: EsType.small(t),
+                    ),
                   ],
                 ),
               ),
+              FilledButton(
+                onPressed: () => CollabActions.startCreate(context),
+                child: const Text('Share an idea'),
+              ),
+            ],
+          );
+
+          final filters = <Widget>[
+            TextField(
+              controller: _search,
+              onChanged: (v) => setState(() => _query = v),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Search by project, skill or role',
+                prefixIcon: const Icon(Icons.search, size: 20),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.close, size: 18),
+                        onPressed: () => setState(() {
+                          _search.clear();
+                          _query = '';
+                        }),
+                      ),
+                filled: true,
+                fillColor: t.surface,
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+              ),
             ),
-          ],
-        );
-      },
+            if (categories.length > 1) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 36,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    _CategoryChip(
+                      label: 'All',
+                      selected: category == null,
+                      onTap: () => setState(() => _category = null),
+                    ),
+                    for (final c in categories)
+                      _CategoryChip(
+                        label: c,
+                        selected: category == c,
+                        onTap: () => setState(
+                          () => _category = category == c ? null : c,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ];
+
+          final Widget results;
+          if (all.isEmpty) {
+            results = Text(
+              'When a student shares an idea and an admin approves it, it '
+              'shows up here. Share yours to find teammates.',
+              style: EsType.body(t).copyWith(color: t.muted),
+            );
+          } else if (posts.isEmpty) {
+            results = Text(
+              'No teams match. Try another word or category.',
+              style: EsType.body(t).copyWith(color: t.muted),
+            );
+          } else {
+            results = Column(
+              children: [for (final p in posts) CollabPostTile(post: p)],
+            );
+          }
+
+          return ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.symmetric(
+              horizontal: wide ? 32 : 20,
+              vertical: wide ? 36 : 24,
+            ),
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      header,
+                      const SizedBox(height: 20),
+                      ...filters,
+                      const SizedBox(height: 20),
+                      results,
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
@@ -314,7 +321,7 @@ class _Message extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
+    return RefreshableCenter(
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Text(

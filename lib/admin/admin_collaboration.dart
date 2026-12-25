@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:lgu_one/portal/portal_shell.dart';
+import 'package:lgu_one/utils/pull_to_refresh.dart';
 import 'package:intl/intl.dart';
 import '../utils/web_layout.dart';
 import 'ai_verdict_note.dart';
@@ -16,6 +17,9 @@ class _AdminCollaborationState extends State<AdminCollaboration> {
   final CollectionReference _collabRef = FirebaseFirestore.instance.collection(
     'collaborations',
   );
+
+  Query get _listQuery =>
+      _collabRef.orderBy('info.createdAt', descending: true);
 
   String _reportedDate(dynamic value) {
     final date = value is Timestamp
@@ -174,62 +178,69 @@ class _AdminCollaborationState extends State<AdminCollaboration> {
               ),
             ),
             Expanded(
-              child: StreamBuilder<QuerySnapshot>(
-                stream: _collabRef
-                    .orderBy('info.createdAt', descending: true)
-                    .snapshots(),
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return Center(child: Text("Error: ${snapshot.error}"));
-                  }
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
+              child: PullToRefresh(
+                fetch: () => fetchFresh(_listQuery),
+                // Rebuilding opens a new stream.
+                onRefreshed: () => setState(() {}),
+                child: StreamBuilder<QuerySnapshot>(
+                  stream: _listQuery.snapshots(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return RefreshableCenter(
+                        child: Text("Error: ${snapshot.error}"),
+                      );
+                    }
+                    if (snapshot.connectionState == ConnectionState.waiting &&
+                        !snapshot.hasData) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
 
-                  final docs = snapshot.data?.docs ?? [];
+                    final docs = snapshot.data?.docs ?? [];
 
-                  final filtered = _statusFilter == 'All'
-                      ? docs
-                      : docs.where((d) {
-                          final data = d.data() as Map<String, dynamic>;
-                          final info = data['info'] is Map<String, dynamic>
-                              ? data['info'] as Map<String, dynamic>
-                              : data;
-                          final off = info['adminDeactivated'] == true;
-                          if (_statusFilter == 'Deactivated') return off;
-                          if (off) return false;
-                          final status = (info['status'] ?? '')
-                              .toString()
-                              .toLowerCase();
-                          return status == _statusFilter.toLowerCase();
-                        }).toList();
+                    final filtered = _statusFilter == 'All'
+                        ? docs
+                        : docs.where((d) {
+                            final data = d.data() as Map<String, dynamic>;
+                            final info = data['info'] is Map<String, dynamic>
+                                ? data['info'] as Map<String, dynamic>
+                                : data;
+                            final off = info['adminDeactivated'] == true;
+                            if (_statusFilter == 'Deactivated') return off;
+                            if (off) return false;
+                            final status = (info['status'] ?? '')
+                                .toString()
+                                .toLowerCase();
+                            return status == _statusFilter.toLowerCase();
+                          }).toList();
 
-                  if (filtered.isEmpty) {
-                    return Center(
-                      child: Text(
-                        "No collaborations found",
-                        style: TextStyle(
-                          color: theme.colorScheme.onSurface.withValues(
-                            alpha: 0.5,
+                    if (filtered.isEmpty) {
+                      return RefreshableCenter(
+                        child: Text(
+                          "No collaborations found",
+                          style: TextStyle(
+                            color: theme.colorScheme.onSurface.withValues(
+                              alpha: 0.5,
+                            ),
                           ),
                         ),
-                      ),
-                    );
-                  }
+                      );
+                    }
 
-                  return ListView.builder(
-                    padding: const EdgeInsets.all(12),
-                    itemCount: filtered.length,
-                    itemBuilder: (context, index) {
-                      final doc = filtered[index];
-                      final data = doc.data() as Map<String, dynamic>;
-                      final info = data['info'] is Map<String, dynamic>
-                          ? data['info'] as Map<String, dynamic>
-                          : data;
-                      return _buildListingCard(context, doc.id, info);
-                    },
-                  );
-                },
+                    return ListView.builder(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.all(12),
+                      itemCount: filtered.length,
+                      itemBuilder: (context, index) {
+                        final doc = filtered[index];
+                        final data = doc.data() as Map<String, dynamic>;
+                        final info = data['info'] is Map<String, dynamic>
+                            ? data['info'] as Map<String, dynamic>
+                            : data;
+                        return _buildListingCard(context, doc.id, info);
+                      },
+                    );
+                  },
+                ),
               ),
             ),
           ],

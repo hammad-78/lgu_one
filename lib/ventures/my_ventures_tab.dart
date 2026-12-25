@@ -7,6 +7,7 @@ import 'package:lgu_one/esociety/esociety_service.dart';
 import 'package:lgu_one/esociety/esociety_widgets.dart';
 import 'package:lgu_one/esociety/meeting_time_dialog.dart';
 import 'package:lgu_one/utils/flushbar.dart';
+import 'package:lgu_one/utils/pull_to_refresh.dart';
 import 'package:lgu_one/utils/web_layout.dart';
 import 'package:lgu_one/ventures/collab_post.dart';
 import 'package:lgu_one/ventures/explore_tab.dart';
@@ -83,12 +84,22 @@ class _SignedIn extends StatefulWidget {
 
 class _SignedInState extends State<_SignedIn>
     with AutomaticKeepAliveClientMixin {
-  late final Stream<List<Idea>> _ideas = EsocietyService.instance.studentIdeas(
+  late Stream<List<Idea>> _ideas = EsocietyService.instance.studentIdeas(
     widget.student.uid,
   );
-  late final Stream<List<CollabPost>> _posts = CollabBoard.postsBy(
+  late Stream<List<CollabPost>> _posts = CollabBoard.postsBy(
     widget.student.uid,
   );
+
+  Future<void> _fetch() => Future.wait([
+    fetchFresh(EsocietyService.instance.studentIdeasQuery(widget.student.uid)),
+    fetchFresh(CollabBoard.postsByQuery(widget.student.uid)),
+  ]);
+
+  void _restartStreams() => setState(() {
+    _ideas = EsocietyService.instance.studentIdeas(widget.student.uid);
+    _posts = CollabBoard.postsBy(widget.student.uid);
+  });
 
   @override
   bool get wantKeepAlive => true;
@@ -97,29 +108,33 @@ class _SignedInState extends State<_SignedIn>
   Widget build(BuildContext context) {
     super.build(context);
     final t = EsTokens.of(context);
-    return StreamBuilder<List<Idea>>(
-      stream: _ideas,
-      builder: (context, ideaSnap) => StreamBuilder<List<CollabPost>>(
-        stream: _posts,
-        builder: (context, postSnap) {
-          if (ideaSnap.hasError || postSnap.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  'Your ventures could not be loaded. Check your connection '
-                  'and open this page again.',
-                  textAlign: TextAlign.center,
-                  style: EsType.body(t),
+    return PullToRefresh(
+      fetch: _fetch,
+      onRefreshed: _restartStreams,
+      child: StreamBuilder<List<Idea>>(
+        stream: _ideas,
+        builder: (context, ideaSnap) => StreamBuilder<List<CollabPost>>(
+          stream: _posts,
+          builder: (context, postSnap) {
+            if (ideaSnap.hasError || postSnap.hasError) {
+              return RefreshableCenter(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    'Your ventures could not be loaded. Check your connection '
+                    'and pull down to try again.',
+                    textAlign: TextAlign.center,
+                    style: EsType.body(t),
+                  ),
                 ),
-              ),
-            );
-          }
-          if (!ideaSnap.hasData || !postSnap.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          return _content(ideaSnap.data!, postSnap.data!, t);
-        },
+              );
+            }
+            if (!ideaSnap.hasData || !postSnap.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return _content(ideaSnap.data!, postSnap.data!, t);
+          },
+        ),
       ),
     );
   }
@@ -145,6 +160,7 @@ class _SignedInState extends State<_SignedIn>
     );
 
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.symmetric(
         horizontal: isWideWeb(context) ? 32 : 20,
         vertical: 24,

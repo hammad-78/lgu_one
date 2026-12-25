@@ -5,6 +5,7 @@ import 'package:skeletonizer/skeletonizer.dart';
 import '../admin/add_edit_event_screen.dart';
 import '../utils/app_cached_image.dart';
 import '../utils/flushbar.dart';
+import '../utils/pull_to_refresh.dart';
 
 class UpcomingEventsScreen extends StatefulWidget {
   const UpcomingEventsScreen({super.key});
@@ -337,6 +338,13 @@ class _UpcomingEventsScreenState extends State<UpcomingEventsScreen> {
     final now = DateTime.now();
     final startOfToday = DateTime(now.year, now.month, now.day);
 
+    final query = _eventsRef
+        .where(
+          'eventDate',
+          isGreaterThanOrEqualTo: Timestamp.fromDate(startOfToday),
+        )
+        .orderBy('eventDate', descending: false);
+
     return Scaffold(
       appBar: AppBar(
         title: const Text("Upcoming Events"),
@@ -364,251 +372,257 @@ class _UpcomingEventsScreenState extends State<UpcomingEventsScreen> {
           ),
         ],
       ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: _eventsRef
-            .where(
-              'eventDate',
-              isGreaterThanOrEqualTo: Timestamp.fromDate(startOfToday),
-            )
-            .orderBy('eventDate', descending: false)
-            .snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.hasError)
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text("Error loading events: ${snapshot.error}"),
-              ),
-            );
-          if (snapshot.connectionState == ConnectionState.waiting)
-            return _buildSkeletonLoader(isDark);
+      body: PullToRefresh(
+        fetch: () => fetchFresh(query),
+        // Rebuilding opens a new stream.
+        onRefreshed: () => setState(() {}),
+        child: StreamBuilder<QuerySnapshot>(
+          stream: query.snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.hasError)
+              return RefreshableCenter(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text("Error loading events: ${snapshot.error}"),
+                ),
+              );
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData)
+              return _buildSkeletonLoader(isDark);
 
-          final docs = snapshot.data?.docs ?? [];
-          final filteredDocs = docs.where((doc) {
-            final data = doc.data() as Map<String, dynamic>;
-            if ((data['status'] ?? 'approved') != 'approved') return false;
-            final cat = data['category'] ?? 'University';
-            if (_selectedCategory == 'Within University' && cat != 'University')
-              return false;
-            if (_selectedCategory == 'Within Lahore' && cat != 'Lahore')
-              return false;
-            if (_startDate != null && _endDate != null) {
-              if (data['eventDate'] is Timestamp) {
-                final date = (data['eventDate'] as Timestamp).toDate();
-                final eventDay = DateTime(date.year, date.month, date.day);
-                if (eventDay.isBefore(_startDate!) ||
-                    eventDay.isAfter(_endDate!))
-                  return false;
+            final docs = snapshot.data?.docs ?? [];
+            final filteredDocs = docs.where((doc) {
+              final data = doc.data() as Map<String, dynamic>;
+              if ((data['status'] ?? 'approved') != 'approved') return false;
+              final cat = data['category'] ?? 'University';
+              if (_selectedCategory == 'Within University' &&
+                  cat != 'University')
+                return false;
+              if (_selectedCategory == 'Within Lahore' && cat != 'Lahore')
+                return false;
+              if (_startDate != null && _endDate != null) {
+                if (data['eventDate'] is Timestamp) {
+                  final date = (data['eventDate'] as Timestamp).toDate();
+                  final eventDay = DateTime(date.year, date.month, date.day);
+                  if (eventDay.isBefore(_startDate!) ||
+                      eventDay.isAfter(_endDate!))
+                    return false;
+                }
               }
-            }
-            return true;
-          }).toList();
+              return true;
+            }).toList();
 
-          return Column(
-            children: [
-              // 1. Category Selector
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'All', label: Text("All Categories")),
-                    ButtonSegment(
-                      value: 'Within University',
-                      label: Text("Campus"),
-                      icon: Icon(Icons.school, size: 16),
-                    ),
-                    ButtonSegment(
-                      value: 'Within Lahore',
-                      label: Text("Lahore"),
-                      icon: Icon(Icons.location_city, size: 16),
-                    ),
-                  ],
-                  selected: {_selectedCategory},
-                  onSelectionChanged: (selection) =>
-                      setState(() => _selectedCategory = selection.first),
-                  style: SegmentedButton.styleFrom(
-                    selectedBackgroundColor: isDark
-                        ? const Color(0xFFB0BEC5)
-                        : const Color(0xFF4CAF50),
-                    selectedForegroundColor: isDark
-                        ? Colors.black
-                        : Colors.white,
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ),
-              ),
-
-              // 2. Date Filter Chips
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                height: 50,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    _buildFilterChip(
-                      label: "All Dates",
-                      isSelected: _startDate == null,
-                      onTap: () => setState(() {
-                        _startDate = null;
-                        _endDate = null;
-                      }),
-                      isDark: isDark,
-                    ),
-                    const SizedBox(width: 8),
-                    _buildFilterChip(
-                      label: "Today",
-                      isSelected: _isSpecificDate(startOfToday),
-                      onTap: () => _setSpecificDate(startOfToday),
-                      isDark: isDark,
-                    ),
-                    const SizedBox(width: 8),
-                    _buildFilterChip(
-                      label: "Tomorrow",
-                      isSelected: _isSpecificDate(
-                        startOfToday.add(const Duration(days: 1)),
-                      ),
-                      onTap: () => _setSpecificDate(
-                        startOfToday.add(const Duration(days: 1)),
-                      ),
-                      isDark: isDark,
-                    ),
-                    const SizedBox(width: 8),
-                    _buildFilterChip(
-                      label: "Pick a Date",
-                      icon: Icons.event,
-                      isSelected:
-                          _startDate != null &&
-                          _startDate == _endDate &&
-                          !_isSpecificDate(startOfToday) &&
-                          !_isSpecificDate(
-                            startOfToday.add(const Duration(days: 1)),
-                          ),
-                      onTap: _selectSingleDate,
-                      isDark: isDark,
-                    ),
-                    const SizedBox(width: 8),
-                    _buildFilterChip(
-                      label: "Timeline",
-                      icon: Icons.date_range,
-                      isSelected: _startDate != null && _startDate != _endDate,
-                      onTap: _selectDateRange,
-                      isDark: isDark,
-                    ),
-                  ],
-                ),
-              ),
-
-              // Active Filter Indicator
-              if (_startDate != null)
-                Container(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
-                  ),
+            return Column(
+              children: [
+                // 1. Category Selector
+                Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
+                    horizontal: 16,
                     vertical: 8,
                   ),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.05)
-                        : Colors.grey.shade100,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isDark
-                          ? const Color(0xFFB0BEC5).withValues(alpha: 0.3)
-                          : const Color(0xFF4CAF50).withValues(alpha: 0.3),
+                  child: SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(
+                        value: 'All',
+                        label: Text("All Categories"),
+                      ),
+                      ButtonSegment(
+                        value: 'Within University',
+                        label: Text("Campus"),
+                        icon: Icon(Icons.school, size: 16),
+                      ),
+                      ButtonSegment(
+                        value: 'Within Lahore',
+                        label: Text("Lahore"),
+                        icon: Icon(Icons.location_city, size: 16),
+                      ),
+                    ],
+                    selected: {_selectedCategory},
+                    onSelectionChanged: (selection) =>
+                        setState(() => _selectedCategory = selection.first),
+                    style: SegmentedButton.styleFrom(
+                      selectedBackgroundColor: isDark
+                          ? const Color(0xFFB0BEC5)
+                          : const Color(0xFF4CAF50),
+                      selectedForegroundColor: isDark
+                          ? Colors.black
+                          : Colors.white,
+                      visualDensity: VisualDensity.compact,
                     ),
                   ),
-                  child: Row(
+                ),
+
+                // 2. Date Filter Chips
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  height: 50,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     children: [
-                      Icon(
-                        Icons.filter_alt,
-                        size: 14,
-                        color: isDark
-                            ? const Color(0xFFB0BEC5)
-                            : const Color(0xFF4CAF50),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _startDate == _endDate
-                              ? "Events on ${DateFormat('dd MMM yyyy').format(_startDate!)}"
-                              : "Events from ${DateFormat('dd MMM').format(_startDate!)} to ${DateFormat('dd MMM yyyy').format(_endDate!)}",
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.white70 : Colors.black87,
-                          ),
-                        ),
-                      ),
-                      GestureDetector(
+                      _buildFilterChip(
+                        label: "All Dates",
+                        isSelected: _startDate == null,
                         onTap: () => setState(() {
                           _startDate = null;
                           _endDate = null;
                         }),
-                        child: const Text(
-                          "Reset",
-                          style: TextStyle(
-                            color: Colors.red,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
+                        isDark: isDark,
+                      ),
+                      const SizedBox(width: 8),
+                      _buildFilterChip(
+                        label: "Today",
+                        isSelected: _isSpecificDate(startOfToday),
+                        onTap: () => _setSpecificDate(startOfToday),
+                        isDark: isDark,
+                      ),
+                      const SizedBox(width: 8),
+                      _buildFilterChip(
+                        label: "Tomorrow",
+                        isSelected: _isSpecificDate(
+                          startOfToday.add(const Duration(days: 1)),
                         ),
+                        onTap: () => _setSpecificDate(
+                          startOfToday.add(const Duration(days: 1)),
+                        ),
+                        isDark: isDark,
+                      ),
+                      const SizedBox(width: 8),
+                      _buildFilterChip(
+                        label: "Pick a Date",
+                        icon: Icons.event,
+                        isSelected:
+                            _startDate != null &&
+                            _startDate == _endDate &&
+                            !_isSpecificDate(startOfToday) &&
+                            !_isSpecificDate(
+                              startOfToday.add(const Duration(days: 1)),
+                            ),
+                        onTap: _selectSingleDate,
+                        isDark: isDark,
+                      ),
+                      const SizedBox(width: 8),
+                      _buildFilterChip(
+                        label: "Timeline",
+                        icon: Icons.date_range,
+                        isSelected:
+                            _startDate != null && _startDate != _endDate,
+                        onTap: _selectDateRange,
+                        isDark: isDark,
                       ),
                     ],
                   ),
                 ),
 
-              const SizedBox(height: 4),
-
-              // 3. Events List
-              Expanded(
-                child: filteredDocs.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.event_busy,
-                              size: 60,
-                              color: Colors.grey.shade400,
-                            ),
-                            const SizedBox(height: 16),
-                            const Text(
-                              "No events found",
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              _startDate != null
-                                  ? "Try clearing your date filters"
-                                  : "Check back later for new events",
-                              style: TextStyle(color: Colors.grey.shade500),
-                            ),
-                          ],
-                        ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: filteredDocs.length,
-                        itemBuilder: (context, index) {
-                          final doc = filteredDocs[index];
-                          final data = doc.data() as Map<String, dynamic>;
-                          return _buildEventCard(context, data, isDark);
-                        },
+                // Active Filter Indicator
+                if (_startDate != null)
+                  Container(
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 4,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.05)
+                          : Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isDark
+                            ? const Color(0xFFB0BEC5).withValues(alpha: 0.3)
+                            : const Color(0xFF4CAF50).withValues(alpha: 0.3),
                       ),
-              ),
-            ],
-          );
-        },
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.filter_alt,
+                          size: 14,
+                          color: isDark
+                              ? const Color(0xFFB0BEC5)
+                              : const Color(0xFF4CAF50),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _startDate == _endDate
+                                ? "Events on ${DateFormat('dd MMM yyyy').format(_startDate!)}"
+                                : "Events from ${DateFormat('dd MMM').format(_startDate!)} to ${DateFormat('dd MMM yyyy').format(_endDate!)}",
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? Colors.white70 : Colors.black87,
+                            ),
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: () => setState(() {
+                            _startDate = null;
+                            _endDate = null;
+                          }),
+                          child: const Text(
+                            "Reset",
+                            style: TextStyle(
+                              color: Colors.red,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                const SizedBox(height: 4),
+
+                // 3. Events List
+                Expanded(
+                  child: filteredDocs.isEmpty
+                      ? RefreshableCenter(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.event_busy,
+                                size: 60,
+                                color: Colors.grey.shade400,
+                              ),
+                              const SizedBox(height: 16),
+                              const Text(
+                                "No events found",
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                _startDate != null
+                                    ? "Try clearing your date filters"
+                                    : "Check back later for new events",
+                                style: TextStyle(color: Colors.grey.shade500),
+                              ),
+                            ],
+                          ),
+                        )
+                      : ListView.builder(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.all(16),
+                          itemCount: filteredDocs.length,
+                          itemBuilder: (context, index) {
+                            final doc = filteredDocs[index];
+                            final data = doc.data() as Map<String, dynamic>;
+                            return _buildEventCard(context, data, isDark);
+                          },
+                        ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

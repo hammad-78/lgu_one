@@ -4,6 +4,7 @@ import 'package:lgu_one/collaboration/collab_owner.dart';
 import 'package:lgu_one/esociety/esociety_models.dart';
 import 'package:lgu_one/esociety/esociety_widgets.dart';
 import 'package:lgu_one/utils/flushbar.dart';
+import 'package:lgu_one/utils/pull_to_refresh.dart';
 import 'package:lgu_one/utils/web_layout.dart';
 import 'package:lgu_one/ventures/collab_post.dart';
 import 'package:lgu_one/ventures/ventures_service.dart';
@@ -18,7 +19,7 @@ class CollabPostScreen extends StatefulWidget {
 }
 
 class _CollabPostScreenState extends State<CollabPostScreen> {
-  late final Stream<CollabPost?> _stream = CollabBoard.post(widget.postId);
+  late Stream<CollabPost?> _stream = CollabBoard.post(widget.postId);
   bool _busy = false;
 
   Future<void> _setRecruiting(CollabPost post, bool open) async {
@@ -65,16 +66,22 @@ class _CollabPostScreenState extends State<CollabPostScreen> {
             ],
           ),
           body: SafeArea(
-            child: snapshot.hasError
-                ? _center(
-                    'This post could not be loaded. Check your connection.',
-                    t,
-                  )
-                : snapshot.connectionState == ConnectionState.waiting
-                ? const Center(child: CircularProgressIndicator())
-                : post == null
-                ? _center('This post was removed.', t)
-                : _body(post, mine, t),
+            child: PullToRefresh(
+              fetch: () => CollabBoard.fetchPost(widget.postId),
+              onRefreshed: () =>
+                  setState(() => _stream = CollabBoard.post(widget.postId)),
+              child: snapshot.hasError
+                  ? _center(
+                      'This post could not be loaded. Check your connection.',
+                      t,
+                    )
+                  : snapshot.connectionState == ConnectionState.waiting &&
+                        !snapshot.hasData
+                  ? const Center(child: CircularProgressIndicator())
+                  : post == null
+                  ? _center('This post was removed.', t)
+                  : _body(post, mine, t),
+            ),
           ),
         );
       },
@@ -97,7 +104,7 @@ class _CollabPostScreenState extends State<CollabPostScreen> {
     }
   }
 
-  Widget _center(String text, EsTokens t) => Center(
+  Widget _center(String text, EsTokens t) => RefreshableCenter(
     child: Padding(
       padding: const EdgeInsets.all(24),
       child: Text(text, textAlign: TextAlign.center, style: EsType.body(t)),
@@ -112,6 +119,7 @@ class _CollabPostScreenState extends State<CollabPostScreen> {
     ].join(' · ');
 
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.symmetric(
         horizontal: wide ? 32 : 20,
         vertical: wide ? 28 : 16,

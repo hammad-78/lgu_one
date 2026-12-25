@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:lgu_one/portal/portal_shell.dart';
+import 'package:lgu_one/utils/pull_to_refresh.dart';
 import 'package:lgu_one/utils/storage_cleanup.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -31,6 +32,8 @@ class _AdminNewsScreenState extends State<AdminNewsScreen> {
   final CollectionReference _newsRef = FirebaseFirestore.instance.collection(
     'news',
   );
+
+  Query get _listQuery => _newsRef.orderBy('createdAt', descending: true);
 
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
@@ -631,7 +634,7 @@ class _AdminNewsScreenState extends State<AdminNewsScreen> {
 
         // Real-time List of Firestore news docs
         StreamBuilder<QuerySnapshot>(
-          stream: _newsRef.orderBy('createdAt', descending: true).snapshots(),
+          stream: _listQuery.snapshots(),
           builder: (context, snapshot) {
             if (snapshot.hasError) {
               return Center(
@@ -639,7 +642,8 @@ class _AdminNewsScreenState extends State<AdminNewsScreen> {
               );
             }
 
-            if (snapshot.connectionState == ConnectionState.waiting) {
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData) {
               return const Center(
                 child: Padding(
                   padding: EdgeInsets.all(20.0),
@@ -692,7 +696,13 @@ class _AdminNewsScreenState extends State<AdminNewsScreen> {
         leading: portalMenuButton(context),
         title: const Text("News Management"),
       ),
-      body: AdminSplitPage(form: formCard, list: listSection),
+      body: AdminSplitPage(
+        form: formCard,
+        list: listSection,
+        fetch: () => fetchFresh(_listQuery),
+        // Rebuilding opens a new stream.
+        onRefreshed: () => setState(() {}),
+      ),
     );
   }
 

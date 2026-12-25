@@ -10,7 +10,14 @@ class JobsSwiper extends StatefulWidget {
   /// When true (wide web layout) jobs render as a grid instead of a swiper.
   final bool grid;
 
-  const JobsSwiper({super.key, this.grid = false});
+  /// Raise this to restart the live stream after a pull-to-refresh.
+  final int refreshCount;
+
+  const JobsSwiper({super.key, this.grid = false, this.refreshCount = 0});
+
+  /// The posts shown, for a screen that reloads them.
+  static Query<Map<String, dynamic>> get query =>
+      FirebaseFirestore.instance.collection('jobs');
 
   @override
   State<JobsSwiper> createState() => _JobsSwiperState();
@@ -18,10 +25,16 @@ class JobsSwiper extends StatefulWidget {
 
 class _JobsSwiperState extends State<JobsSwiper> {
   final CardSwiperController _swiperController = CardSwiperController();
-  late final Stream<QuerySnapshot> _jobsStream = FirebaseFirestore.instance
-      .collection('jobs')
-      .snapshots();
+  late Stream<QuerySnapshot> _jobsStream = JobsSwiper.query.snapshots();
   int _currentIndex = 0;
+
+  @override
+  void didUpdateWidget(JobsSwiper oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshCount != widget.refreshCount) {
+      _jobsStream = JobsSwiper.query.snapshots();
+    }
+  }
 
   @override
   void dispose() {
@@ -76,7 +89,8 @@ class _JobsSwiperState extends State<JobsSwiper> {
           );
         }
 
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
           return _buildSkeletonJobSwiper(context);
         }
 

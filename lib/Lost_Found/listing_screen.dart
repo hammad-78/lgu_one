@@ -6,6 +6,7 @@ import '../auth/student_auth_service.dart';
 import '../collaboration/collab_owner.dart';
 import '../utils/app_cached_image.dart';
 import '../utils/flushbar.dart';
+import '../utils/pull_to_refresh.dart';
 import '../utils/web_layout.dart';
 import 'edit_item_screen.dart';
 import 'lost_found_item.dart';
@@ -890,274 +891,288 @@ class _ListingsScreenState extends State<ListingsScreen> {
               ),
               const SizedBox(height: 8),
               Expanded(
-                child: StreamBuilder<List<LostFoundItem>>(
-                  stream: _service.getItems(),
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      return Center(
-                        child: Text('Something went wrong: ${snapshot.error}'),
-                      );
-                    }
-                    if (!snapshot.hasData) {
-                      return _buildSkeletonList(context);
-                    }
-                    var items = snapshot.data!;
-                    // The board shows live posts; "My posts" shows all of
-                    // the student's own, whatever their status.
-                    final myUid =
-                        StudentAuthService.instance.currentStudent?.uid;
-                    items = _mineOnly
-                        ? items.where((i) => i.isOwnedBy(myUid)).toList()
-                        : items.where((i) => i.status == 'active').toList();
-
-                    items = items.where((i) {
-                      final matchesType =
-                          _typeFilter == 'all' || i.type == _typeFilter;
-                      final matchesCategory =
-                          _categoryFilter == 'all' ||
-                          i.category == _categoryFilter;
-                      final matchesSearch =
-                          _searchText.isEmpty ||
-                          i.title.toLowerCase().contains(_searchText);
-                      return matchesType && matchesCategory && matchesSearch;
-                    }).toList();
-                    if (items.isEmpty) {
-                      return Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
+                child: PullToRefresh(
+                  fetch: () => fetchFresh(_service.itemsQuery),
+                  // Rebuilding opens a new stream.
+                  onRefreshed: () => setState(() {}),
+                  child: StreamBuilder<List<LostFoundItem>>(
+                    stream: _service.getItems(),
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return RefreshableCenter(
                           child: Text(
-                            _mineOnly
-                                ? "You haven't posted anything yet."
-                                : 'Nothing found, nothing lost. Just you and this empty screen.\n Report Now!!!',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: isDark
-                                  ? Colors.white60
-                                  : Colors.grey.shade700,
+                            'Something went wrong: ${snapshot.error}',
+                          ),
+                        );
+                      }
+                      if (!snapshot.hasData) {
+                        return _buildSkeletonList(context);
+                      }
+                      var items = snapshot.data!;
+                      // The board shows live posts; "My posts" shows all of
+                      // the student's own, whatever their status.
+                      final myUid =
+                          StudentAuthService.instance.currentStudent?.uid;
+                      items = _mineOnly
+                          ? items.where((i) => i.isOwnedBy(myUid)).toList()
+                          : items.where((i) => i.status == 'active').toList();
+
+                      items = items.where((i) {
+                        final matchesType =
+                            _typeFilter == 'all' || i.type == _typeFilter;
+                        final matchesCategory =
+                            _categoryFilter == 'all' ||
+                            i.category == _categoryFilter;
+                        final matchesSearch =
+                            _searchText.isEmpty ||
+                            i.title.toLowerCase().contains(_searchText);
+                        return matchesType && matchesCategory && matchesSearch;
+                      }).toList();
+                      if (items.isEmpty) {
+                        return RefreshableCenter(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Text(
+                              _mineOnly
+                                  ? "You haven't posted anything yet."
+                                  : 'Nothing found, nothing lost. Just you and this empty screen.\n Report Now!!!',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: isDark
+                                    ? Colors.white60
+                                    : Colors.grey.shade700,
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    }
-                    Widget buildItem(BuildContext context, int i) {
-                      final item = items[i];
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 14),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(16),
-                          onTap: () => _showItemDetail(item),
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: item.imageUrls.isNotEmpty
-                                      ? AppCachedImage(
-                                          imageUrl: item.imageUrls.first,
-                                          width: 80,
-                                          height: 80,
-                                          fit: BoxFit.cover,
-                                          memCacheWidth: 240,
-                                          memCacheHeight: 240,
-                                          errorWidget: Container(
+                        );
+                      }
+                      Widget buildItem(BuildContext context, int i) {
+                        final item = items[i];
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 14),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () => _showItemDetail(item),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: item.imageUrls.isNotEmpty
+                                        ? AppCachedImage(
+                                            imageUrl: item.imageUrls.first,
                                             width: 80,
                                             height: 80,
-                                            color: isDark
-                                                ? Colors.white10
-                                                : Colors.grey.shade200,
-                                            child: Icon(
-                                              Icons.broken_image_outlined,
+                                            fit: BoxFit.cover,
+                                            memCacheWidth: 240,
+                                            memCacheHeight: 240,
+                                            errorWidget: Container(
+                                              width: 80,
+                                              height: 80,
                                               color: isDark
-                                                  ? Colors.white30
-                                                  : Colors.grey.shade400,
-                                            ),
-                                          ),
-                                        )
-                                      : Container(
-                                          width: 80,
-                                          height: 80,
-                                          color: highlight.withValues(
-                                            alpha: isDark ? 0.12 : 0.1,
-                                          ),
-                                          child: Center(
-                                            child: Text(
-                                              item.category.isNotEmpty
-                                                  ? item.category[0]
-                                                  : '?',
-                                              style: TextStyle(
-                                                fontSize: 20,
-                                                fontWeight: FontWeight.bold,
-                                                color: highlight,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                ),
-
-                                const SizedBox(width: 12),
-
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Wrap(
-                                        spacing: 6,
-                                        runSpacing: 4,
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 4,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: item.type == 'lost'
-                                                  ? Colors.red.withValues(
-                                                      alpha: isDark
-                                                          ? 0.22
-                                                          : 0.14,
-                                                    )
-                                                  : Colors.green.withValues(
-                                                      alpha: isDark
-                                                          ? 0.22
-                                                          : 0.14,
-                                                    ),
-                                              borderRadius:
-                                                  BorderRadius.circular(20),
-                                            ),
-                                            child: Text(
-                                              item.type.toUpperCase(),
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.bold,
-                                                color: item.type == 'lost'
-                                                    ? (isDark
-                                                          ? Colors.red.shade200
-                                                          : Colors.red.shade700)
-                                                    : (isDark
-                                                          ? Colors
-                                                                .greenAccent
-                                                                .shade100
-                                                          : Colors
-                                                                .green
-                                                                .shade800),
-                                              ),
-                                            ),
-                                          ),
-                                          ?_statusBadge(item, isDark),
-                                        ],
-                                      ),
-
-                                      const SizedBox(height: 6),
-
-                                      Text(
-                                        item.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w600,
-                                          color: isDark
-                                              ? Colors.white
-                                              : Colors.black87,
-                                        ),
-                                      ),
-
-                                      const SizedBox(height: 4),
-
-                                      Row(
-                                        children: [
-                                          Icon(
-                                            Icons.category,
-                                            size: 14,
-                                            color: isDark
-                                                ? Colors.white54
-                                                : Colors.grey.shade700,
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Expanded(
-                                            child: Text(
-                                              item.category,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 12,
+                                                  ? Colors.white10
+                                                  : Colors.grey.shade200,
+                                              child: Icon(
+                                                Icons.broken_image_outlined,
                                                 color: isDark
-                                                    ? Colors.white60
-                                                    : Colors.grey.shade800,
+                                                    ? Colors.white30
+                                                    : Colors.grey.shade400,
+                                              ),
+                                            ),
+                                          )
+                                        : Container(
+                                            width: 80,
+                                            height: 80,
+                                            color: highlight.withValues(
+                                              alpha: isDark ? 0.12 : 0.1,
+                                            ),
+                                            child: Center(
+                                              child: Text(
+                                                item.category.isNotEmpty
+                                                    ? item.category[0]
+                                                    : '?',
+                                                style: TextStyle(
+                                                  fontSize: 20,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: highlight,
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ],
-                                      ),
-
-                                      const SizedBox(height: 2),
-
-                                      Row(
-                                        children: [
-                                          Icon(
-                                            Icons.location_on,
-                                            size: 14,
-                                            color: isDark
-                                                ? Colors.white54
-                                                : Colors.grey.shade700,
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Expanded(
-                                            child: Text(
-                                              item.location,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                color: isDark
-                                                    ? Colors.white54
-                                                    : Colors.grey.shade700,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
                                   ),
-                                ),
 
-                                Icon(
-                                  Icons.arrow_forward_ios,
-                                  size: 16,
-                                  color: isDark
-                                      ? Colors.white38
-                                      : Colors.grey.shade600,
-                                ),
-                              ],
+                                  const SizedBox(width: 12),
+
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          children: [
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 4,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: item.type == 'lost'
+                                                    ? Colors.red.withValues(
+                                                        alpha: isDark
+                                                            ? 0.22
+                                                            : 0.14,
+                                                      )
+                                                    : Colors.green.withValues(
+                                                        alpha: isDark
+                                                            ? 0.22
+                                                            : 0.14,
+                                                      ),
+                                                borderRadius:
+                                                    BorderRadius.circular(20),
+                                              ),
+                                              child: Text(
+                                                item.type.toUpperCase(),
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: item.type == 'lost'
+                                                      ? (isDark
+                                                            ? Colors
+                                                                  .red
+                                                                  .shade200
+                                                            : Colors
+                                                                  .red
+                                                                  .shade700)
+                                                      : (isDark
+                                                            ? Colors
+                                                                  .greenAccent
+                                                                  .shade100
+                                                            : Colors
+                                                                  .green
+                                                                  .shade800),
+                                                ),
+                                              ),
+                                            ),
+                                            ?_statusBadge(item, isDark),
+                                          ],
+                                        ),
+
+                                        const SizedBox(height: 6),
+
+                                        Text(
+                                          item.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                            color: isDark
+                                                ? Colors.white
+                                                : Colors.black87,
+                                          ),
+                                        ),
+
+                                        const SizedBox(height: 4),
+
+                                        Row(
+                                          children: [
+                                            Icon(
+                                              Icons.category,
+                                              size: 14,
+                                              color: isDark
+                                                  ? Colors.white54
+                                                  : Colors.grey.shade700,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Expanded(
+                                              child: Text(
+                                                item.category,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: isDark
+                                                      ? Colors.white60
+                                                      : Colors.grey.shade800,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+
+                                        const SizedBox(height: 2),
+
+                                        Row(
+                                          children: [
+                                            Icon(
+                                              Icons.location_on,
+                                              size: 14,
+                                              color: isDark
+                                                  ? Colors.white54
+                                                  : Colors.grey.shade700,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Expanded(
+                                              child: Text(
+                                                item.location,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: isDark
+                                                      ? Colors.white54
+                                                      : Colors.grey.shade700,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+
+                                  Icon(
+                                    Icons.arrow_forward_ios,
+                                    size: 16,
+                                    color: isDark
+                                        ? Colors.white38
+                                        : Colors.grey.shade600,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    }
+                        );
+                      }
 
-                    if (isWide) {
-                      return GridView.builder(
+                      if (isWide) {
+                        return GridView.builder(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.all(12),
+                          gridDelegate:
+                              const SliverGridDelegateWithMaxCrossAxisExtent(
+                                maxCrossAxisExtent: 500,
+                                mainAxisExtent: 134,
+                                crossAxisSpacing: 16,
+                              ),
+                          itemCount: items.length,
+                          itemBuilder: buildItem,
+                        );
+                      }
+
+                      return ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.all(12),
-                        gridDelegate:
-                            const SliverGridDelegateWithMaxCrossAxisExtent(
-                              maxCrossAxisExtent: 500,
-                              mainAxisExtent: 134,
-                              crossAxisSpacing: 16,
-                            ),
                         itemCount: items.length,
                         itemBuilder: buildItem,
                       );
-                    }
-
-                    return ListView.builder(
-                      padding: const EdgeInsets.all(12),
-                      itemCount: items.length,
-                      itemBuilder: buildItem,
-                    );
-                  },
+                    },
+                  ),
                 ),
               ),
             ],

@@ -11,29 +11,33 @@ import 'package:lgu_one/admin/admin_users_screen.dart';
 import 'package:lgu_one/esociety/esociety_portal_screen.dart';
 import 'package:lgu_one/portal/portal_role.dart';
 import 'package:lgu_one/portal/portal_shell.dart';
+import 'package:lgu_one/utils/pull_to_refresh.dart';
 import 'package:lgu_one/utils/web_layout.dart';
 
 /// Items waiting for an admin, as a live count.
 Stream<int> _count(Query<Map<String, dynamic>> query) =>
     query.snapshots().map((snap) => snap.docs.length);
 
-Stream<int> _pendingLostFound() => _count(
-  FirebaseFirestore.instance
-      .collection('lost_found_items')
-      .where('status', isEqualTo: 'pending'),
-);
+Query<Map<String, dynamic>> get _pendingLostFoundQuery => FirebaseFirestore
+    .instance
+    .collection('lost_found_items')
+    .where('status', isEqualTo: 'pending');
 
-Stream<int> _pendingCollaborations() => _count(
-  FirebaseFirestore.instance
-      .collection('collaborations')
-      .where('info.status', isEqualTo: 'pending'),
-);
+Query<Map<String, dynamic>> get _pendingCollaborationsQuery => FirebaseFirestore
+    .instance
+    .collection('collaborations')
+    .where('info.status', isEqualTo: 'pending');
 
-Stream<int> _ventureTimeRequests() => _count(
-  FirebaseFirestore.instance
-      .collection('esociety_ideas')
-      .where('requestedAt', isNull: false),
-);
+Query<Map<String, dynamic>> get _ventureTimeRequestsQuery => FirebaseFirestore
+    .instance
+    .collection('esociety_ideas')
+    .where('requestedAt', isNull: false);
+
+Stream<int> _pendingLostFound() => _count(_pendingLostFoundQuery);
+
+Stream<int> _pendingCollaborations() => _count(_pendingCollaborationsQuery);
+
+Stream<int> _ventureTimeRequests() => _count(_ventureTimeRequestsQuery);
 
 /// Destination indexes in [AdminHome], used by the overview tiles.
 abstract final class _Section {
@@ -144,6 +148,18 @@ class _AdminOverview extends StatefulWidget {
 
 class _AdminOverviewState extends State<_AdminOverview> {
   final ScrollController _scrollController = ScrollController();
+  int _refreshCount = 0;
+
+  /// Swipe down to reload the counts on the tiles.
+  Widget _pullToRefresh({required Widget child}) => PullToRefresh(
+    fetch: () => Future.wait([
+      fetchFresh(_pendingLostFoundQuery),
+      fetchFresh(_pendingCollaborationsQuery),
+      fetchFresh(_ventureTimeRequestsQuery),
+    ]),
+    onRefreshed: () => setState(() => _refreshCount++),
+    child: child,
+  );
 
   @override
   void dispose() {
@@ -199,7 +215,10 @@ class _AdminOverviewState extends State<_AdminOverview> {
                   Positioned(
                     right: -12,
                     top: -10,
-                    child: _PendingDot(stream: pending),
+                    child: _PendingDot(
+                      stream: pending,
+                      refreshCount: _refreshCount,
+                    ),
                   ),
               ],
             ),
@@ -399,33 +418,39 @@ class _AdminOverviewState extends State<_AdminOverview> {
     if (!wide) {
       return Scrollbar(
         controller: _scrollController,
-        child: ListView(
-          controller: _scrollController,
-          padding: const EdgeInsets.all(16),
-          children: [profile, const SizedBox(height: 24), ...console],
+        child: _pullToRefresh(
+          child: ListView(
+            controller: _scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [profile, const SizedBox(height: 24), ...console],
+          ),
         ),
       );
     }
 
     return Scrollbar(
       controller: _scrollController,
-      child: SingleChildScrollView(
-        controller: _scrollController,
-        padding: const EdgeInsets.symmetric(vertical: 32),
-        child: WebConstrained(
-          maxWidth: 1100,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(width: 300, child: profile),
-              const SizedBox(width: 32),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: console,
+      child: _pullToRefresh(
+        child: SingleChildScrollView(
+          controller: _scrollController,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.symmetric(vertical: 32),
+          child: WebConstrained(
+            maxWidth: 1100,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: 300, child: profile),
+                const SizedBox(width: 32),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: console,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -436,14 +461,25 @@ class _AdminOverviewState extends State<_AdminOverview> {
 /// Red count bubble on an overview tile.
 class _PendingDot extends StatefulWidget {
   final Stream<int> Function() stream;
-  const _PendingDot({required this.stream});
+
+  /// Raise this to restart the live count after a pull-to-refresh.
+  final int refreshCount;
+  const _PendingDot({required this.stream, required this.refreshCount});
 
   @override
   State<_PendingDot> createState() => _PendingDotState();
 }
 
 class _PendingDotState extends State<_PendingDot> {
-  late final Stream<int> _stream = widget.stream();
+  late Stream<int> _stream = widget.stream();
+
+  @override
+  void didUpdateWidget(_PendingDot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshCount != widget.refreshCount) {
+      _stream = widget.stream();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

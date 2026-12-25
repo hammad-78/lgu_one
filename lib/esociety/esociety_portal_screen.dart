@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:lgu_one/portal/portal_shell.dart';
+import 'package:lgu_one/utils/pull_to_refresh.dart';
 import 'package:flutter_card_swiper/flutter_card_swiper.dart';
 import 'package:lgu_one/esociety/esociety_models.dart';
 import 'package:lgu_one/esociety/esociety_service.dart';
@@ -27,7 +28,16 @@ class EsocietyPortalScreen extends StatefulWidget {
 }
 
 class _EsocietyPortalScreenState extends State<EsocietyPortalScreen> {
-  late final Stream<List<Idea>> _ideas = EsocietyService.instance.allIdeas();
+  late Stream<List<Idea>> _ideas = EsocietyService.instance.allIdeas();
+
+  Widget _pullToRefresh({required Widget child, bool includeNested = false}) =>
+      PullToRefresh(
+        fetch: () => fetchFresh(EsocietyService.instance.ideas),
+        onRefreshed: () =>
+            setState(() => _ideas = EsocietyService.instance.allIdeas()),
+        includeNested: includeNested,
+        child: child,
+      );
 
   @override
   void initState() {
@@ -56,7 +66,12 @@ class _EsocietyPortalScreenState extends State<EsocietyPortalScreen> {
 
           Widget tab(List<Idea> list, String empty) => !snapshot.hasData
               ? const _IdeaSkeleton()
-              : _IdeaDeck(ideas: list, all: ideas, emptyText: empty);
+              : _pullToRefresh(
+                  // On phones the page is one card; its text scrolls too.
+                  includeNested:
+                      MediaQuery.sizeOf(context).width < _kGridBreakpoint,
+                  child: _IdeaDeck(ideas: list, all: ideas, emptyText: empty),
+                );
 
           return Scaffold(
             appBar: AppBar(
@@ -83,13 +98,15 @@ class _EsocietyPortalScreenState extends State<EsocietyPortalScreen> {
               ),
             ),
             body: snapshot.hasError
-                ? const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text(
-                        'Ideas could not be loaded. Check that this account '
-                        'is a society member and try again.',
-                        textAlign: TextAlign.center,
+                ? _pullToRefresh(
+                    child: const RefreshableCenter(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text(
+                          'Ideas could not be loaded. Check that this account '
+                          'is a society member and try again.',
+                          textAlign: TextAlign.center,
+                        ),
                       ),
                     ),
                   )
@@ -151,7 +168,7 @@ class _IdeaDeckState extends State<_IdeaDeck>
     final t = EsTokens.of(context);
     final ideas = widget.ideas;
     if (ideas.isEmpty) {
-      return Center(
+      return RefreshableCenter(
         child: Padding(
           padding: const EdgeInsets.all(32),
           child: Text(
@@ -165,6 +182,7 @@ class _IdeaDeckState extends State<_IdeaDeck>
 
     if (MediaQuery.sizeOf(context).width >= _kGridBreakpoint) {
       return GridView.extent(
+        physics: const AlwaysScrollableScrollPhysics(),
         maxCrossAxisExtent: 420,
         mainAxisExtent: 470,
         crossAxisSpacing: 16,
@@ -177,43 +195,52 @@ class _IdeaDeckState extends State<_IdeaDeck>
     }
 
     final index = _index.clamp(0, ideas.length - 1);
-    return Column(
-      children: [
-        Expanded(
-          child: CardSwiper(
-            // A new deck when ideas come or go, so the index stays valid.
-            key: ValueKey(ideas.map((i) => i.id).join(',')),
-            controller: _swiper,
-            cardsCount: ideas.length,
-            initialIndex: index,
-            numberOfCardsDisplayed: ideas.length < 2 ? ideas.length : 2,
-            isDisabled: ideas.length <= 1,
-            // The card behind sits a little lower and narrower, so a strip
-            // of it shows under the front card.
-            scale: 0.92,
-            backCardOffset: const Offset(0, 54),
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-            allowedSwipeDirection: const AllowedSwipeDirection.symmetric(
-              horizontal: true,
-            ),
-            onSwipe: (_, current, _) {
-              if (current != null) setState(() => _index = current);
-              return true;
-            },
-            cardBuilder: (context, i, _, _) =>
-                _IdeaCard(idea: ideas[i], all: widget.all),
+    // Exactly one screen tall: it never scrolls, but can be pulled down.
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: SizedBox(
+          height: constraints.maxHeight,
+          child: Column(
+            children: [
+              Expanded(
+                child: CardSwiper(
+                  // A new deck when ideas come or go, so the index stays valid.
+                  key: ValueKey(ideas.map((i) => i.id).join(',')),
+                  controller: _swiper,
+                  cardsCount: ideas.length,
+                  initialIndex: index,
+                  numberOfCardsDisplayed: ideas.length < 2 ? ideas.length : 2,
+                  isDisabled: ideas.length <= 1,
+                  // The card behind sits a little lower and narrower, so a strip
+                  // of it shows under the front card.
+                  scale: 0.92,
+                  backCardOffset: const Offset(0, 54),
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+                  allowedSwipeDirection: const AllowedSwipeDirection.symmetric(
+                    horizontal: true,
+                  ),
+                  onSwipe: (_, current, _) {
+                    if (current != null) setState(() => _index = current);
+                    return true;
+                  },
+                  cardBuilder: (context, i, _, _) =>
+                      _IdeaCard(idea: ideas[i], all: widget.all),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Text(
+                  ideas.length == 1
+                      ? '1 idea'
+                      : '${index + 1} of ${ideas.length} · swipe for the next idea',
+                  style: EsType.small(t),
+                ),
+              ),
+            ],
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: Text(
-            ideas.length == 1
-                ? '1 idea'
-                : '${index + 1} of ${ideas.length} · swipe for the next idea',
-            style: EsType.small(t),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -731,7 +758,14 @@ class _IdeaDetailScreen extends StatefulWidget {
 }
 
 class _IdeaDetailScreenState extends State<_IdeaDetailScreen> {
-  late final Stream<List<Idea>> _ideas = EsocietyService.instance.allIdeas();
+  late Stream<List<Idea>> _ideas = EsocietyService.instance.allIdeas();
+
+  Widget _pullToRefresh({required Widget child}) => PullToRefresh(
+    fetch: () => fetchFresh(EsocietyService.instance.ideas),
+    onRefreshed: () =>
+        setState(() => _ideas = EsocietyService.instance.allIdeas()),
+    child: child,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -739,29 +773,34 @@ class _IdeaDetailScreenState extends State<_IdeaDetailScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Idea')),
       body: SafeArea(
-        child: StreamBuilder<List<Idea>>(
-          stream: _ideas,
-          initialData: widget.all,
-          builder: (context, snapshot) {
-            final ideas = snapshot.data ?? widget.all;
-            final idea = ideas.where((i) => i.id == widget.ideaId).firstOrNull;
-            if (idea == null) {
-              return Center(
-                child: Text('This idea was removed.', style: EsType.body(t)),
-              );
-            }
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-              children: [
-                Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 680),
-                    child: _detail(idea, ideas, t),
+        child: _pullToRefresh(
+          child: StreamBuilder<List<Idea>>(
+            stream: _ideas,
+            initialData: widget.all,
+            builder: (context, snapshot) {
+              final ideas = snapshot.data ?? widget.all;
+              final idea = ideas
+                  .where((i) => i.id == widget.ideaId)
+                  .firstOrNull;
+              if (idea == null) {
+                return RefreshableCenter(
+                  child: Text('This idea was removed.', style: EsType.body(t)),
+                );
+              }
+              return ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+                children: [
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 680),
+                      child: _detail(idea, ideas, t),
+                    ),
                   ),
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

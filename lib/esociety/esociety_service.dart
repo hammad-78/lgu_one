@@ -16,11 +16,13 @@ class EsocietyService {
   CollectionReference<Map<String, dynamic>> get ideas =>
       _db.collection('esociety_ideas');
 
+  Query<Map<String, dynamic>> studentIdeasQuery(String uid) =>
+      ideas.where('studentUid', isEqualTo: uid);
+
   /// The student's own ideas, newest first.
-  Stream<List<Idea>> studentIdeas(String uid) => ideas
-      .where('studentUid', isEqualTo: uid)
-      .snapshots()
-      .map((snap) => _newestFirst(snap.docs.map(Idea.fromDoc)));
+  Stream<List<Idea>> studentIdeas(String uid) => studentIdeasQuery(
+    uid,
+  ).snapshots().map((snap) => _newestFirst(snap.docs.map(Idea.fromDoc)));
 
   /// Every idea, newest first.
   Stream<List<Idea>> allIdeas() => ideas.snapshots().map(

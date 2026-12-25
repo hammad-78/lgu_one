@@ -1,12 +1,23 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:lgu_one/portal/portal_shell.dart';
+import 'package:lgu_one/utils/pull_to_refresh.dart';
 import 'package:lgu_one/utils/storage_cleanup.dart';
 import '../utils/web_layout.dart';
 import 'add_edit_society_screen.dart';
 
-class AdminSocietiesScreen extends StatelessWidget {
+class AdminSocietiesScreen extends StatefulWidget {
   const AdminSocietiesScreen({super.key});
+
+  @override
+  State<AdminSocietiesScreen> createState() => _AdminSocietiesScreenState();
+}
+
+class _AdminSocietiesScreenState extends State<AdminSocietiesScreen> {
+  final Query<Map<String, dynamic>> _query = FirebaseFirestore.instance
+      .collection('societies')
+      .orderBy('name');
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _stream = _query.snapshots();
 
   Future<void> _deleteSociety(BuildContext context, String id) async {
     final confirmed = await showDialog<bool>(
@@ -48,11 +59,6 @@ class AdminSocietiesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final societies = FirebaseFirestore.instance
-        .collection('societies')
-        .orderBy('name')
-        .snapshots();
-
     return Scaffold(
       appBar: AppBar(
         leading: portalMenuButton(context),
@@ -68,61 +74,71 @@ class AdminSocietiesScreen extends StatelessWidget {
       ),
       body: adminCentered(
         context,
-        StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: societies,
-          builder: (context, snapshot) {
-            if (snapshot.hasError)
-              return Center(child: Text('Error: ${snapshot.error}'));
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final docs = snapshot.data?.docs ?? [];
-            if (docs.isEmpty)
-              return const Center(child: Text('No societies found'));
-
-            return ListView.builder(
-              padding: const EdgeInsets.all(12),
-              itemCount: docs.length,
-              itemBuilder: (context, index) {
-                final doc = docs[index];
-                final data = doc.data();
-                return Card(
-                  child: ListTile(
-                    leading: const CircleAvatar(child: Icon(Icons.groups)),
-                    title: Text(
-                      (data['name'] ?? 'Untitled Society').toString(),
-                    ),
-                    subtitle: Text(
-                      (data['description'] ?? '').toString(),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: PopupMenuButton<String>(
-                      onSelected: (value) {
-                        if (value == 'edit') {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => AddEditSocietyScreen(
-                                societyId: doc.id,
-                                societyData: data,
-                              ),
-                            ),
-                          );
-                        } else {
-                          _deleteSociety(context, doc.id);
-                        }
-                      },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'edit', child: Text('Edit')),
-                        PopupMenuItem(value: 'delete', child: Text('Delete')),
-                      ],
-                    ),
-                  ),
+        PullToRefresh(
+          fetch: () => fetchFresh(_query),
+          onRefreshed: () => setState(() => _stream = _query.snapshots()),
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: _stream,
+            builder: (context, snapshot) {
+              if (snapshot.hasError)
+                return RefreshableCenter(
+                  child: Text('Error: ${snapshot.error}'),
                 );
-              },
-            );
-          },
+              if (snapshot.connectionState == ConnectionState.waiting &&
+                  !snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final docs = snapshot.data?.docs ?? [];
+              if (docs.isEmpty)
+                return const RefreshableCenter(
+                  child: Text('No societies found'),
+                );
+
+              return ListView.builder(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(12),
+                itemCount: docs.length,
+                itemBuilder: (context, index) {
+                  final doc = docs[index];
+                  final data = doc.data();
+                  return Card(
+                    child: ListTile(
+                      leading: const CircleAvatar(child: Icon(Icons.groups)),
+                      title: Text(
+                        (data['name'] ?? 'Untitled Society').toString(),
+                      ),
+                      subtitle: Text(
+                        (data['description'] ?? '').toString(),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: PopupMenuButton<String>(
+                        onSelected: (value) {
+                          if (value == 'edit') {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => AddEditSocietyScreen(
+                                  societyId: doc.id,
+                                  societyData: data,
+                                ),
+                              ),
+                            );
+                          } else {
+                            _deleteSociety(context, doc.id);
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'edit', child: Text('Edit')),
+                          PopupMenuItem(value: 'delete', child: Text('Delete')),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
         ),
       ),
     );

@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:lgu_one/portal/portal_shell.dart';
+import 'package:lgu_one/utils/pull_to_refresh.dart';
 import 'package:lgu_one/utils/storage_cleanup.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lgu_one/jobs/model.dart';
@@ -30,6 +31,8 @@ class _AdminJobsScreenState extends State<AdminJobsScreen> {
   final CollectionReference _jobsRef = FirebaseFirestore.instance.collection(
     'jobs',
   );
+
+  Query get _listQuery => _jobsRef.orderBy('createdAt', descending: true);
 
   final _titleController = TextEditingController();
   final _descriptionController = TextEditingController();
@@ -529,7 +532,7 @@ class _AdminJobsScreenState extends State<AdminJobsScreen> {
 
         // Real-time List of Firestore jobs docs
         StreamBuilder<QuerySnapshot>(
-          stream: _jobsRef.orderBy('createdAt', descending: true).snapshots(),
+          stream: _listQuery.snapshots(),
           builder: (context, snapshot) {
             if (snapshot.hasError) {
               return Center(
@@ -537,7 +540,8 @@ class _AdminJobsScreenState extends State<AdminJobsScreen> {
               );
             }
 
-            if (snapshot.connectionState == ConnectionState.waiting) {
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData) {
               return const Center(
                 child: Padding(
                   padding: EdgeInsets.all(20.0),
@@ -590,7 +594,13 @@ class _AdminJobsScreenState extends State<AdminJobsScreen> {
         leading: portalMenuButton(context),
         title: const Text("Jobs & Internships"),
       ),
-      body: AdminSplitPage(form: formCard, list: listSection),
+      body: AdminSplitPage(
+        form: formCard,
+        list: listSection,
+        fetch: () => fetchFresh(_listQuery),
+        // Rebuilding opens a new stream.
+        onRefreshed: () => setState(() {}),
+      ),
     );
   }
 

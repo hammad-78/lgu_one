@@ -60,15 +60,14 @@ class AdminUsersService {
   static DateTime? _date(dynamic value) =>
       value is Timestamp ? value.toDate() : null;
 
+  Query<Map<String, dynamic>> get studentsQuery =>
+      _db.collection('users').where('role', isEqualTo: 'student');
+
   /// Live list of students with their post and report counts, most
   /// recently active first. Counts come from the posts and reports
   /// collections, so they stay right without extra bookkeeping.
   Stream<List<AdminStudent>> students() {
-    final users = _db
-        .collection('users')
-        .where('role', isEqualTo: 'student')
-        .snapshots();
-    return users.asyncMap((userSnap) async {
+    return studentsQuery.snapshots().asyncMap((userSnap) async {
       final results = await Future.wait([
         _db.collection('lost_found_items').get(),
         _db.collection('collaborations').get(),
@@ -127,17 +126,24 @@ class AdminUsersService {
     });
   }
 
-  /// The student's Lost & Found and Ventures posts, newest first.
-  Future<List<AdminStudentPost>> postsOf(String uid) async {
+  /// The student's Lost & Found and Ventures posts, newest first. With
+  /// [fresh], fails rather than fall back to the offline cache.
+  Future<List<AdminStudentPost>> postsOf(
+    String uid, {
+    bool fresh = false,
+  }) async {
+    final options = GetOptions(
+      source: fresh ? Source.server : Source.serverAndCache,
+    );
     final results = await Future.wait([
       _db
           .collection('lost_found_items')
           .where('ownerUid', isEqualTo: uid)
-          .get(),
+          .get(options),
       _db
           .collection('collaborations')
           .where('info.ownerUid', isEqualTo: uid)
-          .get(),
+          .get(options),
     ]);
     final posts = <AdminStudentPost>[
       for (final doc in results[0].docs)
